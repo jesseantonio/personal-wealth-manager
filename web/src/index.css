@@ -1,0 +1,172 @@
+@import "tailwindcss";
+
+/* Um painel claro e calmo: fundo de papel, cartões brancos sem borda forte,
+   um verde só para o que sobe. Cada cor tem o valor claro e o escuro; o tema
+   segue o do sistema, e o botão de tema só troca o color-scheme da página. As
+   fontes são as do sistema: o painel não busca nada na internet. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f5f5f2, #111110);
+  --surface: light-dark(#ffffff, #1a1a18);
+  --surface-2: light-dark(#f0f0ec, #232321);
+  --ink: light-dark(#1b1b19, #ededea);
+  --muted: light-dark(#76766e, #9c9c94);
+  --line: light-dark(#e7e7e2, #2c2c29);
+  --accent: light-dark(#3f7d4e, #7cc28d);
+  --accent-soft: light-dark(#e8f1e8, #1d2c21);
+  --warn: light-dark(#a8621a, #e0a462);
+  --warn-soft: light-dark(#f8ecdc, #33271a);
+  --bad: light-dark(#c0412e, #ef8a7a);
+  --bad-soft: light-dark(#f9e5e0, #3a201c);
+  --series-2: light-dark(#4a6f9c, #8fb0d8);
+  --series-3: light-dark(#8a5aa8, #c49be0);
+  --series-4: light-dark(#b0883a, #e3c27a);
+  --series-5: light-dark(#3b8c8c, #7cc9c6);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-series-2: var(--series-2);
+  --color-series-3: var(--series-3);
+  --color-series-4: var(--series-4);
+  --color-series-5: var(--series-5);
+  --font-display: "Segoe UI Variable Display", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Segoe UI Variable Text", "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", ui-monospace, Consolas, monospace;
+}
+
+/* As larguras em que o layout muda: do telefone (uma coluna, navegação
+   embaixo) ao painel inteiro, com a barra lateral e os cartões lado a lado. */
+@theme {
+  --breakpoint-sm: 521px;
+  --breakpoint-md: 861px;
+  --breakpoint-lg: 1101px;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+/* O foco pelo teclado: um contorno verde que segue o arredondado do próprio
+   elemento (uma pílula continua pílula). Só o link, que não tem arredondado,
+   ganha um canto suave. Fica na camada base, para um componente com o próprio
+   foco (o campo de texto, o menu) poder trocá-lo pelas classes do Tailwind. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  a:focus-visible {
+    border-radius: 6px;
+  }
+}
+
+/* O controle deslizante: trilho fino, verde até o valor, e um botão redondo
+   no fundo do tema, em vez do visual do sistema. */
+.range {
+  height: 20px;
+  appearance: none;
+  background: transparent;
+}
+
+.range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) var(--fill), var(--surface-2) var(--fill));
+}
+
+.range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) var(--fill), var(--surface-2) var(--fill));
+}
+
+.range::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -6px;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--accent);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+  transition: transform 0.15s;
+}
+
+.range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--accent);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+}
+
+.range:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.range:focus-visible {
+  outline: none;
+}
+
+.range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+/* Valores escondidos (o olho, ao lado do patrimônio): todo número marcado como
+   sensível fica borrado, e volta ao passar o mouse por cima. O filtro não vale
+   para elementos em linha no Chrome: por isso o inline-block. */
+.sensitive {
+  display: inline-block;
+}
+
+:root[data-private] .sensitive {
+  filter: blur(7px);
+  transition: filter 0.15s;
+}
+
+:root[data-private] .sensitive:hover {
+  filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
