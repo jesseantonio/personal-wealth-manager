@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jesseantonio/personal-wealth-manager/contracts/messages/order.failed.v1.schema.json",
+  "title": "OrderFailedV1",
+  "description": "Evento do Trading Engine: a ordem não pôde ser executada, mesmo depois das novas tentativas.",
+  "x-kind": "event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "orderId",
+    "accountId",
+    "symbol",
+    "side",
+    "reason",
+    "attempts",
+    "failedAt"
+  ],
+  "properties": {
+    "orderId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "symbol": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]{2,12}$",
+      "description": "Código do ativo, por exemplo BTC."
+    },
+    "side": {
+      "type": "string",
+      "enum": [
+        "buy",
+        "sell"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "exchange_rejected",
+        "exchange_unavailable",
+        "expired"
+      ]
+    },
+    "detail": {
+      "type": "string",
+      "maxLength": 500
+    },
+    "attempts": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "failedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

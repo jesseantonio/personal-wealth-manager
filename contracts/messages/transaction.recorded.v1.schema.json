@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jesseantonio/personal-wealth-manager/contracts/messages/transaction.recorded.v1.schema.json",
+  "title": "TransactionRecordedV1",
+  "description": "Evento do Core: um lançamento entrou no extrato de uma conta (receita, gasto ou uma das pontas de uma transferência). O saldo que resultou dele viaja no balance.updated de mesma accountVersion.",
+  "x-kind": "event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "transactionId",
+    "accountId",
+    "kind",
+    "amount",
+    "occurredOn",
+    "accountVersion",
+    "recordedAt"
+  ],
+  "if": {
+    "properties": {
+      "kind": {
+        "enum": [
+          "income",
+          "expense"
+        ]
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "category"
+    ]
+  },
+  "else": {
+    "required": [
+      "transferId"
+    ]
+  },
+  "properties": {
+    "transactionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "income",
+        "expense",
+        "transfer_in",
+        "transfer_out"
+      ],
+      "description": "A direção vem daqui: income e transfer_in aumentam o saldo; expense e transfer_out diminuem."
+    },
+    "amount": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,2})?$",
+      "description": "Valor do lançamento, sempre positivo. Decimal em texto, em reais."
+    },
+    "category": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "description": "Só em receita e gasto."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "transferId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Só nas duas pontas de uma transferência: o mesmo id nas duas."
+    },
+    "occurredOn": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "Data de negócio do lançamento (AAAA-MM-DD), informada por quem lançou."
+    },
+    "accountVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Versão da conta depois deste lançamento."
+    },
+    "recordedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

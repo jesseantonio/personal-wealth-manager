@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jesseantonio/personal-wealth-manager/contracts/messages/market.rate.updated.v1.schema.json",
+  "title": "MarketRateUpdatedV1",
+  "description": "Evento do Collector: a taxa de um índice (CDI ou IPCA) num mês. Informar de novo o mesmo mês corrige o valor.",
+  "x-kind": "event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "index",
+    "month",
+    "rate",
+    "source",
+    "collectedAt"
+  ],
+  "properties": {
+    "index": {
+      "type": "string",
+      "enum": [
+        "cdi",
+        "ipca"
+      ]
+    },
+    "month": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+      "description": "O mês a que a taxa se refere (AAAA-MM)."
+    },
+    "rate": {
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]{1,6})?$",
+      "description": "A taxa acumulada no mês, em porcento (\"1.02\" é 1,02%). Decimal em texto. Pode ser negativa (deflação)."
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "fixture",
+        "bcb"
+      ],
+      "description": "fixture: dados fixos que vêm com o serviço. bcb: Banco Central."
+    },
+    "collectedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jesseantonio/personal-wealth-manager/contracts/messages/market.history.updated.v1.schema.json",
+  "title": "MarketHistoryUpdatedV1",
+  "description": "Evento do Collector: o histórico inteiro de fechamentos diários de um ativo, em reais, até o último dia fechado (ADR-037). Leva o estado, e não a diferença: aplicar duas vezes, ou fora de ordem, deixa o mesmo histórico. Sai de novo a cada dia novo, então o stream sempre guarda o histórico inteiro de cada ativo.",
+  "x-kind": "event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "symbol",
+    "currency",
+    "source",
+    "through",
+    "closes"
+  ],
+  "properties": {
+    "symbol": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]{2,12}$",
+      "description": "Código do ativo, por exemplo BTC."
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "description": "De onde veio o histórico: binance ou simulated."
+    },
+    "through": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "O último dia do histórico: o dia fechado mais recente."
+    },
+    "closes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5000,
+      "description": "Um fechamento por dia, do mais antigo para o mais novo.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "day",
+          "close"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          },
+          "close": {
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]{1,10})?$",
+            "description": "O preço de fechamento do dia (UTC). Decimal em texto."
+          }
+        }
+      }
+    }
+  }
+}

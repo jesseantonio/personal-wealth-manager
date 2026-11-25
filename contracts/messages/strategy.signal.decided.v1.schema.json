@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jesseantonio/personal-wealth-manager/contracts/messages/strategy.signal.decided.v1.schema.json",
+  "title": "StrategySignalDecidedV1",
+  "description": "Evento do Core: a pessoa decidiu um sinal pendente de um plano DCA (ADR-037). Aprovado, a ordem de compra foi criada pela saga, na mesma transação da decisão (ordered), ou recusada por falta de saldo (rejected). Dispensado, nada foi comprado (dismissed). Um sinal é decidido uma vez só.",
+  "x-kind": "event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "signalId",
+    "planId",
+    "profileId",
+    "accountId",
+    "symbol",
+    "amount",
+    "status",
+    "decidedAt"
+  ],
+  "properties": {
+    "signalId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "planId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "profileId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "symbol": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]{2,12}$"
+    },
+    "amount": {
+      "type": "string",
+      "pattern": "^[0-9]{1,15}(\\.[0-9]{1,2})?$",
+      "description": "O valor da compra, em reais. Decimal em texto."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ordered",
+        "rejected",
+        "dismissed"
+      ],
+      "description": "ordered: aprovado, a ordem foi criada (orderId). rejected: aprovado, mas sem saldo: a ordem foi recusada (orderId). dismissed: dispensado, sem ordem."
+    },
+    "orderId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "A ordem criada pela aprovação."
+    },
+    "decidedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

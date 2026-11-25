@@ -1,0 +1,295 @@
+openapi: 3.1.0
+info:
+  title: Corretora simulada
+  version: 0.5.0
+  description: |
+    A dependência instável do sistema (requisito R5). O Trading Engine executa
+    ordens aqui, e o Collector busca os preços.
+
+    A latência e a taxa de falha vêm de `EXCHANGE_LATENCY_MS`,
+    `EXCHANGE_LATENCY_JITTER_MS` e `EXCHANGE_FAILURE_RATE`.
+
+    Os preços seguem as cotações reais quando `EXCHANGE_PRICE_FEED=live`: BTC
+    e ETH em reais na Binance, e o dólar comercial (`USD`) na AwesomeAPI. Sem
+    resposta dessas fontes, a corretora segue com o último preço real, ou com
+    o preço simulado, que anda um pouco a cada consulta. Toda ordem é
+    executada ao mesmo preço que a corretora mostra.
+
+    Os tipos Go de `POST /orders` estão em `contracts/exchangeapi`, usados pelo
+    servidor e pelo cliente.
+servers:
+  - url: http://exchange-sim:8080
+paths:
+  /orders:
+    post:
+      operationId: executeOrder
+      summary: Executa uma ordem ao preço do momento
+      description: |
+        Idempotente por `clientOrderId`: repetir o mesmo id devolve a mesma
+        execução, sem executar de novo.
+
+        A ordem continua sendo executada mesmo que o cliente desista de esperar
+        a resposta. Depois de uma falha (503), o mesmo id pode ser tentado de novo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderRequest"
+      responses:
+        "200":
+          description: Ordem executada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "400":
+          description: O corpo não é o JSON esperado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Pedido inválido ou ativo desconhecido. Tentar de novo não muda o resultado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Falha simulada. A ordem não foi executada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /orders/{clientOrderId}:
+    get:
+      operationId: findOrder
+      summary: Consulta um pedido, sem executar nada
+      description: |
+        É como quem pediu descobre o que aconteceu com um pedido cuja resposta
+        não chegou, quando já não quer mais que ele seja executado. Se o pedido
+        ainda está em andamento, a resposta espera ele terminar.
+      parameters:
+        - name: clientOrderId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: O pedido foi executado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "404":
+          description: A corretora não conhece o pedido. Ele nunca chegou, ou falhou.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /prices:
+    get:
+      operationId: listPrices
+      summary: O preço atual de todos os ativos negociados
+      description: |
+        É o que o Collector consulta, a cada `PRICE_POLL_SECONDS`. Um preço
+        simulado anda um pouco a cada consulta; um real fica como a fonte deu.
+      responses:
+        "200":
+          description: Os preços, em ordem de símbolo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [prices]
+                properties:
+                  prices:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Price"
+  /price/{symbol}:
+    get:
+      operationId: getPrice
+      summary: Preço atual do ativo
+      description: O preço real, se houver; senão, o simulado, que anda um pouco a cada consulta.
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+            examples: ["BTC"]
+      responses:
+        "200":
+          description: O preço, em reais.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Price"
+        "404":
+          description: Ativo desconhecido.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /history/{symbol}:
+    get:
+      operationId: getHistory
+      summary: Os fechamentos diários de um ativo negociado (ADR-037)
+      description: |
+        Do primeiro dia do par em reais (13/10/2020) até ontem: o dia de hoje
+        ainda não fechou. Com `EXCHANGE_PRICE_FEED=live`, vem dos candles
+        diários da Binance (BTCBRL e ETHBRL), guardados por uma hora; com
+        `simulated`, de um passeio determinístico, o mesmo em qualquer
+        máquina. É o que o Collector consulta para o backtest.
+      parameters:
+        - name: symbol
+          in: path
+          required: true
+          schema:
+            type: string
+            examples: ["BTC"]
+      responses:
+        "200":
+          description: O histórico, do dia mais antigo para o mais novo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/History"
+        "404":
+          description: Ativo sem histórico.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: A Binance não respondeu. Quem consulta tenta de novo depois.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /config:
+    get:
+      operationId: getConfig
+      summary: A instabilidade configurada
+      responses:
+        "200":
+          description: Latência e taxa de falha em uso.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [latencyMs, latencyJitterMs, failureRate]
+                properties:
+                  latencyMs:
+                    type: integer
+                  latencyJitterMs:
+                    type: integer
+                  failureRate:
+                    type: number
+                    minimum: 0
+                    maximum: 1
+components:
+  schemas:
+    Price:
+      type: object
+      required: [symbol, price, at]
+      properties:
+        symbol:
+          type: string
+        price:
+          type: string
+          description: O preço de uma unidade, em reais. Decimal em texto.
+          examples: ["378000.00"]
+        at:
+          type: string
+          format: date-time
+          description: Quando a fonte deu o preço. O simulado vale a hora da consulta.
+        source:
+          type: string
+          description: De onde o preço veio.
+          examples: ["binance", "awesomeapi", "simulated"]
+    History:
+      type: object
+      required: [symbol, currency, source, closes]
+      properties:
+        symbol:
+          type: string
+        currency:
+          type: string
+          examples: ["BRL"]
+        source:
+          type: string
+          enum: [binance, simulated]
+        closes:
+          type: array
+          items:
+            type: object
+            required: [day, close]
+            properties:
+              day:
+                type: string
+                format: date
+              close:
+                type: string
+                pattern: '^[0-9]+(\.[0-9]{1,2})?$'
+    OrderRequest:
+      type: object
+      additionalProperties: false
+      required: [clientOrderId, symbol, side]
+      properties:
+        clientOrderId:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+          description: Id do pedido para quem chama. O Trading Engine usa o id da ordem.
+        symbol:
+          type: string
+          examples: ["BTC"]
+        side:
+          type: string
+          enum: [buy, sell]
+        amount:
+          type: string
+          description: Só na compra. Valor em reais a gastar, com a taxa incluída. Até 2 casas.
+          examples: ["100.00"]
+        quantity:
+          type: string
+          description: |
+            Quantidade exata do ativo, até 10 casas. Obrigatória na venda. Na
+            compra, substitui amount (um dos dois): é como se desfaz uma venda.
+          examples: ["0.005"]
+    Execution:
+      type: object
+      required: [exchangeOrderId, clientOrderId, symbol, side, quantity, price, amount, fee, executedAt]
+      properties:
+        exchangeOrderId:
+          type: string
+        clientOrderId:
+          type: string
+        symbol:
+          type: string
+        side:
+          type: string
+          enum: [buy, sell]
+        quantity:
+          type: string
+          description: Quantidade executada.
+        price:
+          type: string
+          description: Preço unitário, em reais.
+        amount:
+          type: string
+          description: Quantidade x preço, em reais. Na compra, amount + fee nunca passa do valor pedido.
+        fee:
+          type: string
+          description: Taxa da corretora, 0,1% do valor.
+        executedAt:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

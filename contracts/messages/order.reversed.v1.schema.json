@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jesseantonio/personal-wealth-manager/contracts/messages/order.reversed.v1.schema.json",
+  "title": "OrderReversedV1",
+  "description": "Evento do Trading Engine: a execução tardia foi desfeita ao preço atual.",
+  "x-kind": "event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "orderId",
+    "accountId",
+    "symbol",
+    "side",
+    "quantity",
+    "originalPrice",
+    "reversalPrice",
+    "result",
+    "fee",
+    "exchangeOrderId",
+    "reversedAt"
+  ],
+  "properties": {
+    "orderId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "symbol": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]{2,12}$",
+      "description": "Código do ativo, por exemplo BTC."
+    },
+    "side": {
+      "type": "string",
+      "enum": [
+        "buy",
+        "sell"
+      ],
+      "description": "Lado da ordem original."
+    },
+    "quantity": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,10})?$",
+      "description": "Quantidade desfeita. Decimal em texto."
+    },
+    "originalPrice": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,10})?$",
+      "description": "Preço da execução original, em reais. Decimal em texto."
+    },
+    "reversalPrice": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,10})?$",
+      "description": "Preço do estorno, em reais. Decimal em texto."
+    },
+    "result": {
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]{1,2})?$",
+      "description": "Resultado do estorno: positivo é ganho, negativo é perda. Decimal em texto, em reais."
+    },
+    "fee": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,2})?$",
+      "description": "Taxa cobrada pela corretora no estorno. Decimal em texto, em reais."
+    },
+    "exchangeOrderId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "reversedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

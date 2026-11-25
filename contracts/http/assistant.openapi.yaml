@@ -1,0 +1,359 @@
+openapi: 3.1.0
+info:
+  title: Assistente (chat com o Claude)
+  version: 0.1.0
+  description: |
+    O chat do painel com o Claude (ADR-032). O front chama estas rotas no
+    Core, que as repassa ao assistente como vieram.
+
+    Cada mensagem roda o Claude Code no computador da pessoa, com a
+    assinatura dela (o token do `claude setup-token`), e as ferramentas da
+    carteira. As ferramentas que gravam viram **propostas**: nada muda na
+    carteira até a pessoa confirmar no painel.
+
+    Com o assistente fora do ar, o Core responde 502 nestas rotas, e o resto
+    do painel segue funcionando.
+servers:
+  - url: http://127.0.0.1:18080
+    description: Pelo Core, que repassa ao assistente.
+paths:
+  /api/assistant/status:
+    get:
+      operationId: getAssistantStatus
+      summary: Se a assinatura está conectada, e os modelos e esforços oferecidos
+      responses:
+        "200":
+          description: O estado da conexão. O token nunca volta.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+        "503":
+          $ref: "#/components/responses/Error"
+  /api/assistant/connection:
+    put:
+      operationId: connectSubscription
+      summary: Conecta a assinatura do Claude
+      description: |
+        Recebe o token gerado por `claude setup-token` (precisa de um plano
+        Pro, Max ou superior), testa com uma pergunta mínima e guarda no
+        Secrets Manager.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        "200":
+          description: Conectado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+        "422":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: disconnectSubscription
+      summary: Desconecta a assinatura (apaga o token guardado)
+      responses:
+        "204":
+          description: Desconectado.
+  /api/assistant/conversations:
+    post:
+      operationId: createConversation
+      summary: Começa uma conversa
+      description: |
+        A conversa é do perfil do cabeçalho `X-Profile-Id` (ADR-036), e fica
+        nele: o Claude lê e propõe nesse perfil, e as propostas confirmadas são
+        gravadas nele, mesmo que o painel mude de perfil depois.
+      parameters:
+        - name: X-Profile-Id
+          in: header
+          required: false
+          description: O perfil (a pessoa). Sem o cabeçalho, o perfil Principal.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "201":
+          description: A conversa nova, vazia.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "422":
+          description: "`X-Profile-Id` não é um UUID."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/assistant/conversations/{conversationId}:
+    get:
+      operationId: getConversation
+      summary: A conversa, com as mensagens e as propostas
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+      responses:
+        "200":
+          description: A conversa.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "404":
+          $ref: "#/components/responses/Error"
+  /api/assistant/conversations/{conversationId}/messages:
+    post:
+      operationId: sendMessage
+      summary: Manda uma mensagem e espera a resposta do Claude
+      description: |
+        Pode levar minutos: o Claude lê os anexos e consulta a carteira. Uma
+        mensagem por vez em cada conversa. Os anexos vão em base64 (até 10,
+        somando 20 MB).
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageRequest"
+      responses:
+        "200":
+          description: A conversa com a resposta (ou uma mensagem de erro, role `error`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: A assinatura não está conectada, ou o Claude ainda responde a mensagem anterior.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+  /api/assistant/conversations/{conversationId}/proposals/{proposalId}/{decision}:
+    post:
+      operationId: decideProposal
+      summary: Confirma (grava pela API do Core) ou recusa uma proposta
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+        - name: proposalId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: decision
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [confirm, reject]
+      responses:
+        "200":
+          description: A conversa, com a proposta decidida.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          description: A proposta já foi decidida. Nada é gravado de novo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  parameters:
+    ConversationId:
+      name: conversationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Error:
+      description: Erro, com a mensagem para a tela.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Option:
+      type: object
+      required: [id, label]
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+    Status:
+      type: object
+      required: [connected, models, efforts]
+      properties:
+        connected:
+          type: boolean
+        models:
+          type: array
+          items:
+            $ref: "#/components/schemas/Option"
+        efforts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Option"
+    Attachment:
+      type: object
+      required: [name, mediaType, size]
+      properties:
+        name:
+          type: string
+        mediaType:
+          type: string
+        size:
+          type: integer
+    ToolUse:
+      type: object
+      required: [name, title]
+      properties:
+        name:
+          type: string
+        title:
+          type: string
+          description: O que a tela mostra, como "consultou os salários".
+    Message:
+      type: object
+      required: [id, role, text, at]
+      properties:
+        id:
+          type: string
+        role:
+          type: string
+          enum: [user, assistant, error]
+        text:
+          type: string
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/Attachment"
+        tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolUse"
+        model:
+          type: string
+        at:
+          type: string
+          format: date-time
+    Proposal:
+      type: object
+      required: [id, tool, title, input, status, createdAt]
+      properties:
+        id:
+          type: string
+        tool:
+          type: string
+        title:
+          type: string
+        input:
+          type: object
+          additionalProperties: true
+          description: Os dados que serão gravados, como o Claude os propôs.
+        status:
+          type: string
+          enum: [pending, confirmed, rejected, failed]
+        result:
+          description: A resposta do Core, depois de confirmada.
+        error:
+          type: string
+          description: Por que o Core recusou (status `failed`).
+        createdAt:
+          type: string
+          format: date-time
+        decidedAt:
+          type: string
+          format: date-time
+        reported:
+          type: boolean
+    Conversation:
+      type: object
+      required: [conversationId, messages, proposals, createdAt, updatedAt, busy]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        profileId:
+          type: string
+          format: uuid
+          description: O perfil da conversa. Sem o campo, o Principal.
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+        proposals:
+          type: array
+          items:
+            $ref: "#/components/schemas/Proposal"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        busy:
+          type: boolean
+          description: O Claude está respondendo uma mensagem desta conversa.
+    MessageRequest:
+      type: object
+      additionalProperties: false
+      required: [text, model, effort]
+      properties:
+        text:
+          type: string
+          maxLength: 20000
+        model:
+          type: string
+          enum: [opus, sonnet, haiku]
+        effort:
+          type: string
+          enum: [low, medium, high]
+        attachments:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required: [name, mediaType, data]
+            properties:
+              name:
+                type: string
+              mediaType:
+                type: string
+                enum:
+                  - application/pdf
+                  - image/png
+                  - image/jpeg
+                  - image/webp
+                  - image/gif
+                  - text/plain
+                  - text/csv
+                  - application/x-ofx
+                  - application/ofx
+              data:
+                type: string
+                description: O conteúdo do arquivo, em base64.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

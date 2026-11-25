@@ -1,0 +1,1265 @@
+openapi: 3.1.0
+info:
+  title: Analytics
+  version: 0.11.0
+  description: |
+    Endpoints de leitura do Analytics: os resumos das telas (CQRS). O front
+    não fala com o Analytics direto: chama estas mesmas rotas no Core, que
+    repassa a requisição como veio.
+
+    Tudo aqui sai do modelo de leitura, montado só pelos eventos. Por isso um
+    resumo pode levar um instante para refletir uma mudança (consistência
+    eventual). Cada conta traz a `accountVersion` já aplicada: é a mesma que o
+    Core devolve ao gravar, então o front sabe quando o resumo alcançou a
+    mudança.
+
+    Com o Analytics fora do ar, o Core responde 502 nestas rotas, e o resto
+    da API dele segue normalmente.
+
+    Valores monetários e quantidades saem como texto decimal (`"100.00"`),
+    nunca como número.
+
+    Perfis (ADR-036): os resumos são do perfil do cabeçalho `X-Profile-Id`,
+    que o Core repassa como veio; sem ele, do perfil Principal. Contas,
+    carteira, patrimônio, gastos, financiamentos e projeção são das contas e
+    dos salários do perfil. Cotações e taxas são de todos.
+servers:
+  - url: http://127.0.0.1:18080
+    description: Pelo Core, que repassa ao Analytics.
+paths:
+  /api/analytics/accounts:
+    get:
+      operationId: listAccountSummaries
+      summary: As contas, com o saldo e a versão aplicada de cada uma
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+      responses:
+        "200":
+          description: As contas, por nome, e a soma dos saldos.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accounts, total]
+                properties:
+                  accounts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AccountSummary"
+                  total:
+                    $ref: "#/components/schemas/SignedMoney"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Starting"
+  /api/analytics/holdings:
+    get:
+      operationId: listHoldings
+      summary: A carteira, com a quantidade, o custo e o valor de mercado de cada ativo
+      description: |
+        O valor de mercado usa a última cotação recebida do Collector, e
+        `priceAt` diz de quando ela é. Com o Collector parado, o preço fica
+        e a data mostra que ele envelheceu. Um ativo que ainda não tem
+        cotação vale o que custou, e vem sem `price`, `priceAt` e `result`.
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+      responses:
+        "200":
+          description: Os ativos com quantidade maior que zero, e o total investido.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [holdings, invested, marketValue, marketValueUsd, usd]
+                properties:
+                  holdings:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Holding"
+                  invested:
+                    $ref: "#/components/schemas/Money"
+                  marketValue:
+                    $ref: "#/components/schemas/Money"
+                  marketValueUsd:
+                    type: [string, "null"]
+                    description: A carteira em dólar. Nula enquanto não há cotação do dólar.
+                  usd:
+                    $ref: "#/components/schemas/UsdRate"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Starting"
+  /api/analytics/holdings/history:
+    get:
+      operationId: getHoldingsHistory
+      summary: A carteira hora a hora
+      description: |
+        O valor da carteira no fim de cada hora em que havia carteira, pelo
+        último preço conhecido até a hora (ADR-035). Serve ao gráfico de uma
+        carteira com menos de dois dias, que no histórico diário do
+        patrimônio ainda é um ponto só. A hora está no fuso de
+        `REPORT_TIMEZONE`.
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+        - name: hours
+          in: query
+          description: Quantas horas, contadas para trás a partir da mais recente do histórico.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 720
+            default: 48
+      responses:
+        "200":
+          description: As horas, em ordem.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HoldingsHistory"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Starting"
+  /api/analytics/prices:
+    get:
+      operationId: listPrices
+      summary: A última cotação recebida de cada ativo, com a data dela
+      responses:
+        "200":
+          description: As cotações, em ordem de símbolo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [prices]
+                properties:
+                  prices:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Price"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Starting"
+  /api/analytics/rates:
+    get:
+      operationId: listRates
+      summary: As taxas mensais do CDI e do IPCA
+      parameters:
+        - name: index
+          in: query
+          description: Só um índice.
+          schema:
+            type: string
+            enum: [cdi, ipca]
+      responses:
+        "200":
+          description: As taxas, por índice e da mais antiga para a mais nova.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rates]
+                properties:
+                  rates:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Rate"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Starting"
+  /api/analytics/net-worth:
+    get:
+      operationId: getNetWorth
+      summary: O patrimônio agora e o histórico diário dele
+      description: |
+        O patrimônio é o saldo de todas as contas (a dívida do cartão conta
+        negativa) mais a carteira a valor de mercado. O histórico tem um
+        ponto por dia em que algo mudou (saldo, negócio ou preço), no fuso de
+        `REPORT_TIMEZONE`, e no máximo os 400 dias mais recentes. Em cada
+        dia, a carteira vale a quantidade que havia vezes o último preço
+        conhecido até aquele dia. Cada lançamento entra na data de negócio
+        dele; a abertura da conta e o primeiro saldo informado valem para
+        todo o histórico (ADR-034).
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+        - name: from
+          in: query
+          description: |
+            Primeiro dia do histórico. A série começa nele, com o valor que
+            vinha de antes, se já havia histórico.
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Os valores de agora e a série diária, em ordem de data.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NetWorth"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Starting"
+  /api/analytics/spending:
+    get:
+      operationId: getMonthlySpending
+      summary: Receitas e gastos de um mês, por categoria
+      description: Transferências entre contas não entram.
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+        - name: month
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+            examples: ["2026-11"]
+      responses:
+        "200":
+          description: As categorias do mês, do maior total para o menor.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonthlySpending"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Starting"
+  /api/analytics/spending/history:
+    get:
+      operationId: getSpendingHistory
+      summary: Receitas e gastos de cada mês, para o gráfico
+      description: Do mais antigo ao mês atual. Um mês sem lançamento vem com zero.
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+        - name: months
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 24
+            default: 6
+      responses:
+        "200":
+          description: Os meses.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [months]
+                properties:
+                  months:
+                    type: array
+                    items:
+                      type: object
+                      required: [month, income, expenses]
+                      properties:
+                        month:
+                          type: string
+                          examples: ["2026-11"]
+                        income:
+                          $ref: "#/components/schemas/Money"
+                        expenses:
+                          $ref: "#/components/schemas/Money"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+  /api/analytics/loans:
+    get:
+      operationId: listLoanSummaries
+      summary: Os financiamentos, com a próxima parcela e a quitação
+      description: |
+        A tabela (SAC ou Price) é calculada a partir do último saldo devedor
+        informado, com a TR em zero e os encargos constantes: é uma estimativa.
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+      responses:
+        "200":
+          description: Os financiamentos e o saldo devedor somado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [loans, outstanding]
+                properties:
+                  loans:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/LoanSummary"
+                  outstanding:
+                    $ref: "#/components/schemas/Money"
+        "422":
+          description: Um financiamento com condições em que a parcela não paga nem os juros.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Starting"
+  /api/analytics/loans/{loanId}/schedule:
+    get:
+      operationId: getLoanSchedule
+      summary: A tabela inteira de um financiamento
+      parameters:
+        - $ref: "#/components/parameters/LoanId"
+      responses:
+        "200":
+          description: As parcelas que faltam, da próxima à última.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoanSchedule"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+  /api/analytics/loans/{loanId}/simulation:
+    get:
+      operationId: simulatePrepayment
+      summary: Simula uma amortização extra (com dinheiro ou com o FGTS)
+      description: |
+        Compara a tabela sem e com a amortização extra, paga junto da parcela
+        do mês escolhido. `term` mantém a parcela e encurta o prazo;
+        `installment` mantém o prazo e diminui a parcela.
+      parameters:
+        - $ref: "#/components/parameters/LoanId"
+        - name: amount
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9]{1,15}([.][0-9]{1,2})?$'
+            examples: ["20000.00"]
+        - name: month
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+            examples: ["2027-06"]
+        - name: mode
+          in: query
+          schema:
+            type: string
+            enum: [term, installment]
+            default: term
+      responses:
+        "200":
+          description: As duas tabelas resumidas e a diferença.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrepaymentSimulation"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+  /api/analytics/projection:
+    get:
+      operationId: getProjection
+      summary: O patrimônio mês a mês, se tudo continuar como está
+      description: |
+        A partir do mês que vem: os salários líquidos (com 13º e terço de
+        férias na carteira assinada), os gastos por mês, as parcelas dos
+        financiamentos pela tabela, o FGTS recebendo 8% do bruto e rendendo 3%
+        ao ano, e o dinheiro em conta rendendo `cdiShare`% do último CDI. Os
+        investimentos ficam com o valor de hoje. As hipóteses vão na resposta.
+
+        Sem `expenses`, os gastos são a média dos últimos 3 meses fechados,
+        fora a categoria "financiamento" (as parcelas já entram pela tabela).
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+        - name: months
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 360
+            default: 120
+        - name: expenses
+          in: query
+          schema:
+            type: string
+            pattern: '^[0-9]{1,15}([.][0-9]{1,2})?$'
+        - name: cdiShare
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 200
+            default: 100
+      responses:
+        "200":
+          description: A projeção.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Projection"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Starting"
+  /api/analytics/strategy/history:
+    get:
+      operationId: getStrategyHistory
+      summary: Até que dia vai o histórico diário de cada ativo (ADR-037)
+      responses:
+        "200":
+          description: Os ativos com histórico.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assets]
+                properties:
+                  assets:
+                    type: array
+                    items:
+                      type: object
+                      required: [symbol, source, firstDay, through, days]
+                      properties:
+                        symbol:
+                          type: string
+                        source:
+                          type: string
+                          description: binance ou simulated.
+                        firstDay:
+                          type: string
+                          format: date
+                        through:
+                          type: string
+                          format: date
+                        days:
+                          type: integer
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Starting"
+  /api/analytics/strategy/backtest:
+    get:
+      operationId: backtestDca
+      summary: O backtest de um plano DCA pelo histórico diário (ADR-037)
+      description: |
+        O que teria acontecido comprando `amount` do ativo em cada data do
+        plano, pelos fechamentos diários (UTC): a compra é no fechamento do
+        dia marcado (ou do primeiro dia seguinte com fechamento), a taxa da
+        corretora (0,1%) sai do valor, e o resultado é pelo último fechamento.
+        É um teste da estratégia, não uma recomendação.
+      parameters:
+        - name: symbol
+          in: query
+          required: true
+          schema:
+            type: string
+            examples: ["BTC"]
+        - name: amount
+          in: query
+          required: true
+          description: O valor de cada compra, em reais.
+          schema:
+            type: string
+            pattern: '^[0-9]{1,15}(\.[0-9]{1,2})?$'
+        - name: frequency
+          in: query
+          schema:
+            type: string
+            enum: [monthly, weekly]
+            default: monthly
+        - name: day
+          in: query
+          description: Dia do mês (1 a 28) ou da semana (1, segunda, a 7, domingo).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 28
+            default: 5
+        - name: years
+          in: query
+          description: Quantos anos para trás, até o último fechamento. Sem ele, todo o histórico.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10
+      responses:
+        "200":
+          description: O resultado do plano.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Backtest"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Starting"
+  /api/analytics/strategy/signals:
+    get:
+      operationId: listStrategySignals
+      summary: Os sinais dos planos DCA do perfil, com o acerto de cada um (ADR-037)
+      description: |
+        Do mais novo para o mais velho. O preço do sinal é o da execução, se
+        ele virou ordem; senão, o da hora do sinal. Um sinal de compra acertou
+        se o ativo está mais caro agora.
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Os sinais e o resumo do acerto.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StrategySignals"
+        "422":
+          $ref: "#/components/responses/Invalid"
+        "502":
+          $ref: "#/components/responses/Unavailable"
+        "503":
+          $ref: "#/components/responses/Starting"
+components:
+  parameters:
+    ProfileHeader:
+      name: X-Profile-Id
+      in: header
+      required: false
+      description: O perfil (a pessoa). Sem o cabeçalho, o perfil Principal. Um valor que não é UUID é recusado com 422.
+      schema:
+        type: string
+        format: uuid
+    LoanId:
+      name: loanId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    NotFound:
+      description: O financiamento não existe no modelo de leitura.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Invalid:
+      description: Parâmetro ausente ou fora do formato.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unavailable:
+      description: Resposta do Core quando o Analytics não respondeu.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Starting:
+      description: O Analytics ainda está subindo (banco, migrações ou NATS).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Money:
+      type: string
+      pattern: '^[0-9]+(\.[0-9]{2})$'
+      examples: ["100.00"]
+    SignedMoney:
+      type: string
+      pattern: '^-?[0-9]+(\.[0-9]{2})$'
+      examples: ["-450.00"]
+    Decimal:
+      type: string
+      pattern: '^[0-9]+(\.[0-9]{1,10})?$'
+      examples: ["0.00016316"]
+    AccountSummary:
+      type: object
+      required:
+        [accountId, name, institution, type, currency, available, reserved, balance, accountVersion, updatedAt]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        institution:
+          type: string
+        type:
+          type: string
+          enum: [checking, savings, brokerage, credit_card, fgts, pension, loan]
+        currency:
+          type: string
+        available:
+          $ref: "#/components/schemas/SignedMoney"
+        reserved:
+          $ref: "#/components/schemas/Money"
+        balance:
+          $ref: "#/components/schemas/SignedMoney"
+          description: Disponível mais reservado.
+        accountVersion:
+          type: integer
+          description: A última versão da conta que o resumo já aplicou.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Quando o Core fez a mudança dessa versão.
+    Holding:
+      type: object
+      required:
+        [accountId, symbol, quantity, invested, avgCost, price, priceAt, marketValue, result, priceUsd, marketValueUsd, updatedAt]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        symbol:
+          type: string
+        quantity:
+          $ref: "#/components/schemas/Decimal"
+        invested:
+          $ref: "#/components/schemas/Money"
+          description: Quanto custou o que está na carteira, com as taxas.
+        avgCost:
+          $ref: "#/components/schemas/Decimal"
+        price:
+          type: [string, "null"]
+          description: A última cotação do ativo. Nulo enquanto não chegou nenhuma.
+        priceAt:
+          type: [string, "null"]
+          format: date-time
+          description: De quando é a cotação.
+        marketValue:
+          $ref: "#/components/schemas/Money"
+          description: Quantidade vezes a cotação. Sem cotação, o que custou.
+        result:
+          type: [string, "null"]
+          description: Valor de mercado menos o custo. Negativo é perda. Nulo sem cotação.
+        priceUsd:
+          type: [string, "null"]
+          description: A cotação do ativo em dólar. Nula sem cotação do ativo ou do dólar.
+        marketValueUsd:
+          type: [string, "null"]
+          description: O valor de mercado em dólar (sem cotação do ativo, o custo em dólar). Nulo sem cotação do dólar.
+        updatedAt:
+          type: string
+          format: date-time
+    UsdRate:
+      type: [object, "null"]
+      description: A última cotação do dólar em reais. Nula enquanto não chegou nenhuma.
+      required: [rate, quotedAt]
+      properties:
+        rate:
+          $ref: "#/components/schemas/Decimal"
+          description: Quantos reais vale um dólar.
+        quotedAt:
+          type: string
+          format: date-time
+    Price:
+      type: object
+      required: [symbol, price, currency, source, quotedAt, priceUsd]
+      properties:
+        symbol:
+          type: string
+          description: O ativo, ou USD para a cotação do dólar.
+        price:
+          $ref: "#/components/schemas/Decimal"
+          description: Em reais. Na linha USD, quantos reais vale um dólar.
+        currency:
+          type: string
+        source:
+          type: string
+          description: De onde veio a cotação, por exemplo `exchange-sim`.
+        quotedAt:
+          type: string
+          format: date-time
+        priceUsd:
+          type: [string, "null"]
+          description: O preço em dólar. Nulo na linha USD e enquanto não há cotação do dólar.
+    Rate:
+      type: object
+      required: [index, month, rate, source]
+      properties:
+        index:
+          type: string
+          enum: [cdi, ipca]
+        month:
+          type: string
+          examples: ["2026-10"]
+        rate:
+          type: string
+          description: A taxa acumulada no mês, em porcento. Pode ser negativa.
+          examples: ["1.11"]
+        source:
+          type: string
+          enum: [fixture, bcb]
+          description: "`fixture`: valores de exemplo que acompanham o Collector. `bcb`: Banco Central."
+    HoldingsHistory:
+      type: object
+      required: [series]
+      properties:
+        series:
+          type: array
+          items:
+            type: object
+            required: [hour, invested, marketValue, marketValueUsd]
+            properties:
+              hour:
+                type: string
+                description: A hora cheia, no fuso do usuário, como 2026-11-17T14:00.
+                pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:00$"
+              invested:
+                $ref: "#/components/schemas/Money"
+              marketValue:
+                $ref: "#/components/schemas/Money"
+              marketValueUsd:
+                type: [string, "null"]
+                description: Nulo enquanto não havia cotação do dólar.
+    NetWorth:
+      type: object
+      required: [cash, invested, marketValue, marketValueUsd, usd, assets, debts, total, pricesAt, series]
+      properties:
+        cash:
+          $ref: "#/components/schemas/SignedMoney"
+        invested:
+          $ref: "#/components/schemas/Money"
+          description: Quanto custou a carteira.
+        marketValue:
+          $ref: "#/components/schemas/Money"
+          description: Quanto a carteira vale agora.
+        marketValueUsd:
+          type: [string, "null"]
+          description: A carteira em dólar. Nula enquanto não há cotação do dólar.
+        usd:
+          $ref: "#/components/schemas/UsdRate"
+        assets:
+          $ref: "#/components/schemas/Money"
+          description: Os saldos positivos mais a carteira a valor de mercado.
+        debts:
+          $ref: "#/components/schemas/SignedMoney"
+          description: A soma dos saldos negativos (o que se deve no cartão). Zero ou negativo.
+        total:
+          $ref: "#/components/schemas/SignedMoney"
+          description: Ativos menos dívidas, que é também o saldo mais o valor de mercado.
+        pricesAt:
+          type: [string, "null"]
+          format: date-time
+          description: A cotação mais antiga entre as usadas. Nulo sem carteira ou sem cotação.
+        series:
+          type: array
+          items:
+            type: object
+            required: [day, cash, invested, marketValue, marketValueUsd, total]
+            properties:
+              day:
+                type: string
+                format: date
+              cash:
+                $ref: "#/components/schemas/SignedMoney"
+              invested:
+                $ref: "#/components/schemas/Money"
+              marketValue:
+                $ref: "#/components/schemas/Money"
+              marketValueUsd:
+                type: [string, "null"]
+                description: A carteira em dólar, pela última cotação do dólar até o dia.
+              total:
+                $ref: "#/components/schemas/SignedMoney"
+    CategoryTotal:
+      type: object
+      required: [category, total, entries]
+      properties:
+        category:
+          type: string
+        total:
+          $ref: "#/components/schemas/Money"
+        entries:
+          type: integer
+          description: Quantos lançamentos somam esse total.
+    MonthlySpending:
+      type: object
+      required: [month, expenses, income, totalExpenses, totalIncome]
+      properties:
+        month:
+          type: string
+          examples: ["2026-11"]
+        expenses:
+          type: array
+          items:
+            $ref: "#/components/schemas/CategoryTotal"
+        income:
+          type: array
+          items:
+            $ref: "#/components/schemas/CategoryTotal"
+        totalExpenses:
+          $ref: "#/components/schemas/Money"
+        totalIncome:
+          $ref: "#/components/schemas/Money"
+    Installment:
+      type: object
+      required: [number, due, payment, interest, amortization, fees, extra, balance]
+      properties:
+        number:
+          type: integer
+        due:
+          type: string
+          format: date
+        payment:
+          $ref: "#/components/schemas/Money"
+          description: Amortização + juros + encargos.
+        interest:
+          $ref: "#/components/schemas/Money"
+        amortization:
+          $ref: "#/components/schemas/Money"
+        fees:
+          $ref: "#/components/schemas/Money"
+        extra:
+          $ref: "#/components/schemas/Money"
+          description: Amortização extra paga junto desta parcela (na simulação).
+        balance:
+          $ref: "#/components/schemas/Money"
+          description: Saldo devedor depois da parcela.
+    ScheduleSummary:
+      type: object
+      required: [installments, payoff, totalInterest, totalPaid]
+      properties:
+        installments:
+          type: integer
+        payoff:
+          type: [string, "null"]
+          description: Mês da última parcela (AAAA-MM).
+        totalInterest:
+          $ref: "#/components/schemas/Money"
+        totalPaid:
+          $ref: "#/components/schemas/Money"
+    LoanFields:
+      type: object
+      required:
+        - loanId
+        - name
+        - lender
+        - system
+        - annualRate
+        - monthlyFees
+        - originalAmount
+        - outstanding
+        - remainingMonths
+        - nextDueDate
+        - asOf
+        - version
+      properties:
+        loanId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        lender:
+          type: string
+        system:
+          type: string
+          enum: [sac, price]
+        annualRate:
+          type: string
+          examples: ["8.47"]
+        monthlyFees:
+          $ref: "#/components/schemas/Money"
+        originalAmount:
+          type: [string, "null"]
+        outstanding:
+          $ref: "#/components/schemas/Money"
+        remainingMonths:
+          type: integer
+        nextDueDate:
+          type: string
+          format: date
+        asOf:
+          type: string
+          format: date
+        version:
+          type: integer
+    LoanSummary:
+      allOf:
+        - $ref: "#/components/schemas/LoanFields"
+        - type: object
+          required: [next, summary]
+          properties:
+            next:
+              description: A próxima parcela que vence de hoje em diante.
+              oneOf:
+                - $ref: "#/components/schemas/Installment"
+                - type: "null"
+            summary:
+              description: As parcelas de hoje em diante. Nulo quando a tabela não fecha (`error`).
+              oneOf:
+                - $ref: "#/components/schemas/ScheduleSummary"
+                - type: "null"
+            error:
+              type: string
+              description: Por que a tabela não fecha (a parcela não paga nem os juros). Os outros financiamentos seguem.
+    LoanSchedule:
+      allOf:
+        - $ref: "#/components/schemas/LoanFields"
+        - type: object
+          required: [installments, summary]
+          properties:
+            installments:
+              type: array
+              items:
+                $ref: "#/components/schemas/Installment"
+            summary:
+              $ref: "#/components/schemas/ScheduleSummary"
+    PrepaymentSimulation:
+      type: object
+      required:
+        - loanId
+        - mode
+        - requested
+        - applied
+        - appliedOn
+        - baseline
+        - scenario
+        - interestSaved
+        - monthsSaved
+        - paymentBefore
+        - paymentAfter
+      properties:
+        loanId:
+          type: string
+          format: uuid
+        mode:
+          type: string
+          enum: [term, installment]
+        requested:
+          $ref: "#/components/schemas/Money"
+        applied:
+          $ref: "#/components/schemas/Money"
+          description: Quanto coube no saldo devedor.
+        appliedOn:
+          type: [string, "null"]
+          format: date
+          description: O vencimento da parcela junto da qual a amortização entrou.
+        baseline:
+          $ref: "#/components/schemas/ScheduleSummary"
+        scenario:
+          $ref: "#/components/schemas/ScheduleSummary"
+        interestSaved:
+          $ref: "#/components/schemas/Money"
+        monthsSaved:
+          type: integer
+        paymentBefore:
+          type: [string, "null"]
+          description: A parcela seguinte, sem a amortização extra.
+        paymentAfter:
+          type: [string, "null"]
+          description: A parcela seguinte, com a amortização extra.
+    ProjectionMonth:
+      type: object
+      required:
+        - month
+        - income
+        - expenses
+        - installments
+        - fgtsDeposit
+        - liquid
+        - fgts
+        - investments
+        - pension
+        - debt
+        - netWorth
+      properties:
+        month:
+          type: string
+          examples: ["2026-12"]
+        income:
+          $ref: "#/components/schemas/Money"
+        expenses:
+          $ref: "#/components/schemas/Money"
+        installments:
+          $ref: "#/components/schemas/Money"
+        fgtsDeposit:
+          $ref: "#/components/schemas/Money"
+        liquid:
+          $ref: "#/components/schemas/SignedMoney"
+          description: Dinheiro em conta (o cartão entra negativo).
+        fgts:
+          $ref: "#/components/schemas/Money"
+        investments:
+          $ref: "#/components/schemas/Money"
+        pension:
+          $ref: "#/components/schemas/Money"
+        debt:
+          $ref: "#/components/schemas/Money"
+          description: Saldo devedor dos financiamentos.
+        netWorth:
+          $ref: "#/components/schemas/SignedMoney"
+    Projection:
+      type: object
+      required: [start, now, assumptions, months]
+      properties:
+        start:
+          type: string
+          examples: ["2026-12"]
+        now:
+          type: object
+          required: [liquid, fgts, pension, investments, debt, netWorth]
+          properties:
+            liquid:
+              $ref: "#/components/schemas/SignedMoney"
+            fgts:
+              $ref: "#/components/schemas/Money"
+            pension:
+              $ref: "#/components/schemas/Money"
+            investments:
+              $ref: "#/components/schemas/Money"
+            debt:
+              $ref: "#/components/schemas/Money"
+            netWorth:
+              $ref: "#/components/schemas/SignedMoney"
+        assumptions:
+          type: object
+          required:
+            - monthlyIncome
+            - monthlyFgtsDeposit
+            - expenses
+            - expensesSource
+            - expensesMonths
+            - cdiMonthly
+            - cdiMonth
+            - cdiShare
+            - fgtsAnnual
+            - salaries
+            - loans
+          properties:
+            monthlyIncome:
+              $ref: "#/components/schemas/Money"
+            monthlyFgtsDeposit:
+              $ref: "#/components/schemas/Money"
+            expenses:
+              $ref: "#/components/schemas/Money"
+            expensesSource:
+              type: string
+              enum: [informed, average, none]
+            expensesMonths:
+              type: integer
+            cdiMonthly:
+              type: [string, "null"]
+              description: O último CDI mensal conhecido, em porcento.
+            cdiMonth:
+              type: [string, "null"]
+            cdiShare:
+              type: integer
+            fgtsAnnual:
+              type: string
+            salaries:
+              type: integer
+            loans:
+              type: integer
+        months:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectionMonth"
+    BacktestPoint:
+      type: object
+      required: [day, invested, value]
+      properties:
+        day:
+          type: string
+          format: date
+        invested:
+          $ref: "#/components/schemas/Money"
+        value:
+          $ref: "#/components/schemas/Money"
+    Backtest:
+      type: object
+      required: [symbol, source, plan, start, end, purchases, invested, fees, quantity, averagePrice,
+        lastPrice, value, profit, returnPercent, annualizedPercent, worst, lumpSum, series, years]
+      properties:
+        symbol:
+          type: string
+        source:
+          type: [string, "null"]
+          description: De onde veio o histórico (binance ou simulated).
+        plan:
+          type: object
+          required: [amount, frequency, day]
+          properties:
+            amount:
+              $ref: "#/components/schemas/Money"
+            frequency:
+              type: string
+              enum: [monthly, weekly]
+            day:
+              type: integer
+        start:
+          type: string
+          format: date
+        end:
+          type: string
+          format: date
+          description: O último fechamento do histórico.
+        purchases:
+          type: integer
+        invested:
+          $ref: "#/components/schemas/Money"
+        fees:
+          $ref: "#/components/schemas/Money"
+        quantity:
+          type: string
+        averagePrice:
+          $ref: "#/components/schemas/Money"
+        lastPrice:
+          $ref: "#/components/schemas/Money"
+        value:
+          $ref: "#/components/schemas/Money"
+        profit:
+          $ref: "#/components/schemas/SignedMoney"
+        returnPercent:
+          $ref: "#/components/schemas/SignedMoney"
+        annualizedPercent:
+          type: [string, "null"]
+          description: A taxa interna de retorno ao ano. Nula com menos de um ano de plano.
+        worst:
+          description: O dia de maior perda em relação ao investido.
+          oneOf:
+            - type: "null"
+            - allOf:
+                - $ref: "#/components/schemas/BacktestPoint"
+                - type: object
+                  required: [returnPercent]
+                  properties:
+                    returnPercent:
+                      $ref: "#/components/schemas/SignedMoney"
+        lumpSum:
+          type: object
+          description: O mesmo total investido de uma vez, na primeira compra.
+          required: [value, returnPercent]
+          properties:
+            value:
+              $ref: "#/components/schemas/Money"
+            returnPercent:
+              $ref: "#/components/schemas/SignedMoney"
+        series:
+          type: array
+          description: Um ponto por compra e o último dia.
+          items:
+            $ref: "#/components/schemas/BacktestPoint"
+        years:
+          type: array
+          items:
+            type: object
+            required: [year, invested, totalInvested, value, dcaReturnPercent, assetChangePercent, partial]
+            properties:
+              year:
+                type: integer
+              invested:
+                $ref: "#/components/schemas/Money"
+              totalInvested:
+                $ref: "#/components/schemas/Money"
+              value:
+                $ref: "#/components/schemas/Money"
+              dcaReturnPercent:
+                $ref: "#/components/schemas/SignedMoney"
+                description: A rentabilidade do plano no ano (Dietz simplificado).
+              assetChangePercent:
+                $ref: "#/components/schemas/SignedMoney"
+                description: A variação do preço do ativo no ano.
+              partial:
+                type: boolean
+                description: O ano não está inteiro no período.
+    StrategySignal:
+      type: object
+      required: [signalId, planId, accountId, symbol, amount, dueOn, mode, status, raisedAt, decidedAt,
+        signalPrice, currentPrice, returnPercent, hit]
+      properties:
+        signalId:
+          type: string
+          format: uuid
+        planId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        symbol:
+          type: string
+        amount:
+          $ref: "#/components/schemas/Money"
+        dueOn:
+          type: string
+          format: date
+        mode:
+          type: string
+          enum: [alert, order]
+        status:
+          type: string
+          enum: [alerted, pending, ordered, rejected, dismissed]
+          description: "pending: a compra espera a aprovação. ordered, rejected e dismissed: a decisão (strategy.signal.decided)."
+        orderId:
+          type: [string, "null"]
+          format: uuid
+        raisedAt:
+          type: string
+          format: date-time
+        decidedAt:
+          type: [string, "null"]
+          format: date-time
+        signalPrice:
+          type: [string, "null"]
+        currentPrice:
+          type: [string, "null"]
+        returnPercent:
+          type: [string, "null"]
+        hit:
+          type: [boolean, "null"]
+    StrategySignals:
+      type: object
+      required: [signals, summary]
+      properties:
+        signals:
+          type: array
+          items:
+            $ref: "#/components/schemas/StrategySignal"
+        summary:
+          type: object
+          required: [signals, measured, hits, hitRatePercent, averageReturnPercent]
+          properties:
+            signals:
+              type: integer
+            measured:
+              type: integer
+            hits:
+              type: integer
+            hitRatePercent:
+              type: [string, "null"]
+            averageReturnPercent:
+              type: [string, "null"]
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

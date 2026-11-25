@@ -1,0 +1,1862 @@
+openapi: 3.1.0
+info:
+  title: Core
+  version: 0.10.0
+  description: |
+    API do Core, usada pelo front. Toda rota da API fica em `/api`; o resto do
+    caminho é das telas.
+
+    A criação de ordem é assíncrona (requisito R3): o `POST` responde 202 com o
+    id, e o andamento é consultado no `GET`.
+
+    As rotas de patrimônio (contas, lançamentos, transferências, saldos
+    informados e assinaturas) são síncronas: a mudança é só do Core, e a
+    resposta já leva o resultado. Toda resposta que muda um saldo traz a
+    `accountVersion` em que a conta ficou. Os resumos (`/api/analytics/*`,
+    descritos em `analytics.openapi.yaml`) chegam por eventos, um instante
+    depois: eles alcançaram a mudança quando mostram a mesma versão ou uma
+    maior.
+
+    Valores monetários e quantidades trafegam como texto decimal (`"100.00"`),
+    nunca como número.
+
+    Perfis (ADR-036): cada conta e cada salário é de um perfil, uma pessoa.
+    Lançamentos, ordens, assinaturas e financiamentos são do perfil da conta.
+    As listas e os cadastros usam o perfil do cabeçalho `X-Profile-Id`; sem
+    ele, o perfil Principal. Uma rota com o id do recurso no caminho vale para
+    qualquer perfil: o perfil organiza, não protege (o sistema é de um usuário
+    só, ADR-011).
+servers:
+  - url: http://127.0.0.1:18080
+paths:
+  /api/accounts:
+    post:
+      operationId: createAccount
+      summary: Cria uma conta
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+      description: |
+        A conta nasce na versão 1, com saldo zero ou com o `openingBalance`
+        informado. O tipo decide como ela é
+        acompanhada: `fgts` e `pension` só têm saldo informado
+        (`/snapshots`); as outras têm extrato (`/transactions`).
+
+        `accountId` é opcional. Com ele, repetir o pedido não cria outra
+        conta: a resposta é 200, com a conta que já existia.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAccountRequest"
+      responses:
+        "201":
+          description: Conta criada.
+          headers:
+            Location:
+              description: Onde consultar a conta.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "200":
+          description: O `accountId` do pedido já existia. Nada mudou.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    get:
+      operationId: listAccounts
+      summary: Lista as contas, com o saldo de cada uma
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+      responses:
+        "200":
+          description: As contas, da mais antiga para a mais nova.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accounts]
+                properties:
+                  accounts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Account"
+  /api/accounts/{accountId}:
+    get:
+      operationId: getAccount
+      summary: Consulta uma conta
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      responses:
+        "200":
+          description: A conta, com o saldo atual.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/accounts/{accountId}/transactions:
+    post:
+      operationId: recordTransaction
+      summary: Lança uma receita ou um gasto
+      description: |
+        O gasto só é aceito se couber no saldo (ou no limite, no cartão de
+        crédito). A conferência e a baixa são uma instrução só no banco: dois
+        gastos simultâneos nunca gastam o mesmo dinheiro.
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTransactionRequest"
+      responses:
+        "201":
+          description: Lançamento gravado, e saldo atualizado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Insufficient"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    get:
+      operationId: listTransactions
+      summary: Lista os lançamentos mais recentes da conta
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Os lançamentos, da data mais recente para a mais antiga.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [transactions]
+                properties:
+                  transactions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Transaction"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/accounts/{accountId}/snapshots:
+    post:
+      operationId: recordSnapshot
+      summary: Informa o saldo de uma conta sem extrato (FGTS, previdência)
+      description: |
+        O saldo da conta passa a ser o da data mais recente informada.
+        Informar de novo a mesma data corrige o valor.
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSnapshotRequest"
+      responses:
+        "201":
+          description: Saldo guardado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordedSnapshot"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    get:
+      operationId: listSnapshots
+      summary: Lista os saldos informados da conta
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      responses:
+        "200":
+          description: Os saldos, do mais recente para o mais antigo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [snapshots]
+                properties:
+                  snapshots:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Snapshot"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/transfers:
+    post:
+      operationId: createTransfer
+      summary: Transfere dinheiro entre duas contas
+      description: |
+        Grava uma saída numa conta e uma entrada na outra, com o mesmo
+        `transferId`, na mesma transação. A transferência para a conta de
+        corretora aumenta o saldo disponível para ordens.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateTransferRequest"
+      responses:
+        "201":
+          description: Transferência gravada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transfer"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Insufficient"
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /api/subscriptions:
+    post:
+      operationId: createSubscription
+      summary: Cadastra uma assinatura
+      description: |
+        É só um cadastro: não muda saldo. A cobrança de cada mês é lançada
+        pelo usuário, como um gasto.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSubscriptionRequest"
+      responses:
+        "201":
+          description: Assinatura cadastrada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subscription"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    get:
+      operationId: listSubscriptions
+      summary: Lista as assinaturas ativas e quanto elas somam por mês
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+      responses:
+        "200":
+          description: As assinaturas, pelo dia da cobrança.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [subscriptions, monthlyTotal]
+                properties:
+                  subscriptions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Subscription"
+                  monthlyTotal:
+                    $ref: "#/components/schemas/Money"
+  /api/subscriptions/{subscriptionId}:
+    delete:
+      operationId: cancelSubscription
+      summary: Cancela uma assinatura
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Assinatura cancelada. O registro fica guardado.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/accounts/{accountId}/imports:
+    post:
+      operationId: importStatement
+      summary: Importa um extrato OFX na conta
+      description: |
+        Cada transação nova do extrato vira um lançamento, como se fosse
+        lançada pela API: muda o saldo pelo UPDATE condicional e publica os
+        eventos. A categoria é escolhida pela descrição (regras simples; o
+        que não casa fica em "outros" ou "outras receitas").
+
+        É idempotente: o id que o banco deu a cada transação (FITID) fica
+        guardado, e importar o mesmo extrato de novo, ou um período que se
+        sobrepõe, não duplica nada (`duplicates`).
+
+        Ou tudo entra, ou nada: se um gasto deixaria a conta sem saldo, a
+        importação inteira é recusada com 409.
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportRequest"
+      responses:
+        "200":
+          description: O que foi importado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Insufficient"
+        "422":
+          description: O arquivo não é um extrato OFX, ou a conta não tem extrato.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/salaries:
+    post:
+      operationId: createSalary
+      summary: Cadastra um salário
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+      description: |
+        É um cadastro para as projeções: não muda saldo. O dinheiro recebido
+        continua sendo lançado, ou importado, no extrato. Publica o
+        `salary.updated` com o estado inteiro.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalaryRequest"
+      responses:
+        "201":
+          description: Salário cadastrado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Salary"
+        "200":
+          description: O `salaryId` já existia. A resposta é o salário que já estava lá.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Salary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    get:
+      operationId: listSalaries
+      summary: Lista os salários ativos e as somas do mês
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+      responses:
+        "200":
+          description: Os salários, do mais antigo para o mais novo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalaryList"
+  /api/salaries/{salaryId}:
+    parameters:
+      - name: salaryId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: updateSalary
+      summary: Troca os dados de um salário ativo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalaryRequest"
+      responses:
+        "200":
+          description: O salário como ficou, com a versão nova.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Salary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: O salário não existe, ou já foi encerrado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    delete:
+      operationId: endSalary
+      summary: Encerra um salário
+      description: Ele deixa de entrar nas projeções. Encerrar de novo não muda nada.
+      responses:
+        "204":
+          description: Salário encerrado. O registro fica guardado.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/loans:
+    post:
+      operationId: createLoan
+      summary: Cadastra um financiamento
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+      description: |
+        Cria a conta de dívida (tipo `loan`), com o saldo devedor negativo, e
+        guarda as condições do contrato. Publica o `balance.updated` da conta
+        e o `loan.updated`. A tabela, a simulação de amortização extra e a
+        projeção ficam no Analytics (`/api/analytics/loans`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLoanRequest"
+      responses:
+        "201":
+          description: Financiamento cadastrado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        "200":
+          description: O `loanId` já existia. A resposta é o financiamento que já estava lá.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    get:
+      operationId: listLoans
+      summary: Lista os financiamentos
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+      responses:
+        "200":
+          description: Os financiamentos, do mais antigo para o mais novo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [loans]
+                properties:
+                  loans:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Loan"
+  /api/loans/{loanId}:
+    parameters:
+      - $ref: "#/components/parameters/LoanId"
+    get:
+      operationId: getLoan
+      summary: Consulta um financiamento
+      responses:
+        "200":
+          description: O financiamento, com o último saldo devedor informado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      operationId: updateLoan
+      summary: Troca as condições do contrato
+      description: O saldo devedor não muda; ele só muda por um demonstrativo (`/statements`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanTerms"
+      responses:
+        "200":
+          description: O financiamento como ficou.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /api/loans/{loanId}/statements:
+    parameters:
+      - $ref: "#/components/parameters/LoanId"
+    post:
+      operationId: recordLoanStatement
+      summary: Informa o saldo devedor, como no demonstrativo do banco
+      description: |
+        Vale o da data mais recente: informar depois uma data antiga não muda
+        o saldo atual, e informar a mesma data de novo corrige o valor. Saldo
+        zero, com nenhuma parcela restante, é o financiamento quitado.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoanStatementRequest"
+      responses:
+        "201":
+          description: Saldo devedor guardado. A resposta é o financiamento como ficou.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /api/profiles:
+    get:
+      operationId: listProfiles
+      summary: Lista os perfis
+      responses:
+        "200":
+          description: Os perfis, do mais antigo para o mais novo, e o id do Principal.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profiles, default]
+                properties:
+                  profiles:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Profile"
+                  default:
+                    type: string
+                    format: uuid
+                    description: O perfil Principal, que vale sem o cabeçalho `X-Profile-Id`.
+    post:
+      operationId: createProfile
+      summary: Cria um perfil
+      description: |
+        `profileId` é opcional. Com ele, repetir o pedido não cria outro
+        perfil: a resposta é 200, com o que já existia.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProfileRequest"
+      responses:
+        "201":
+          description: Perfil criado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "200":
+          description: O `profileId` já existia. Nada mudou.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /api/accounts/{accountId}/profile:
+    put:
+      operationId: moveAccount
+      summary: Passa a conta para outro perfil
+      description: |
+        Com a conta vão o extrato, as ordens, as assinaturas e, num
+        financiamento, o contrato. O saldo não muda; a versão sobe, e o
+        `balance.updated` (motivo `profile_changed`) leva o perfil novo aos
+        resumos. Passar para o perfil em que já está não muda nada.
+      parameters:
+        - $ref: "#/components/parameters/AccountId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoveRequest"
+      responses:
+        "200":
+          description: A conta como ficou.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /api/salaries/{salaryId}/profile:
+    put:
+      operationId: moveSalary
+      summary: Passa o salário para outro perfil
+      description: A versão sobe, e o `salary.updated` leva o perfil novo. Passar para o perfil em que já está não muda nada.
+      parameters:
+        - name: salaryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoveRequest"
+      responses:
+        "200":
+          description: O salário como ficou.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Salary"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Invalid"
+  /api/dca-plans:
+    post:
+      operationId: createDcaPlan
+      summary: Cria um plano DCA (ADR-037)
+      description: |
+        Comprar `amount` de `symbol` em datas fixas: todo mês no dia `day` (1 a
+        28) ou toda semana no dia `day` (1, segunda, a 7, domingo), no fuso de
+        `REPORT_TIMEZONE`. Em cada data, o Core grava um sinal: no modo
+        `alert`, só o aviso; no modo `order`, a proposta de compra, que
+        espera a aprovação (`/api/dca-signals/{signalId}/approve`): nada é
+        comprado sem ela. A conta é de corretora e do
+        perfil do cabeçalho. O plano vale a partir de hoje; se hoje é uma
+        data do calendário, o sinal sai na próxima verificação.
+
+        `planId` é opcional. Com ele, repetir o pedido não cria outro plano: a
+        resposta é 200, com o que já existia.
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DcaPlanRequest"
+      responses:
+        "201":
+          description: Plano criado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DcaPlan"
+        "200":
+          description: O `planId` já existia. Nada mudou.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DcaPlan"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "422":
+          $ref: "#/components/responses/Invalid"
+    get:
+      operationId: listDcaPlans
+      summary: Lista os planos DCA do perfil, os ativos primeiro
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+      responses:
+        "200":
+          description: Os planos.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plans]
+                properties:
+                  plans:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DcaPlan"
+  /api/dca-plans/{planId}:
+    delete:
+      operationId: cancelDcaPlan
+      summary: Encerra um plano DCA
+      description: Ele não gera mais sinais. Encerrar de novo não muda nada.
+      parameters:
+        - $ref: "#/components/parameters/PlanId"
+      responses:
+        "204":
+          description: Plano encerrado. Os sinais e as ordens ficam.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/dca-plans/{planId}/run:
+    post:
+      operationId: runDcaPlan
+      summary: Gera o sinal de hoje, fora do calendário
+      description: |
+        É o teste do plano: grava o sinal com a data de hoje (no modo
+        `order`, pendente, esperando a aprovação). Hoje já tem sinal: a
+        resposta é 200, com ele, e nada mais é criado.
+      parameters:
+        - $ref: "#/components/parameters/PlanId"
+      responses:
+        "201":
+          description: Sinal gerado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DcaSignal"
+        "200":
+          description: Hoje já tinha sinal. Nada mudou.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DcaSignal"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          description: O plano está encerrado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/dca-signals:
+    get:
+      operationId: listDcaSignals
+      summary: Os sinais dos planos DCA do perfil, do mais novo para o mais velho
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+        - name: status
+          in: query
+          description: "`pending`: só os que esperam aprovação."
+          schema:
+            type: string
+            enum: [pending]
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: Os sinais.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [signals]
+                properties:
+                  signals:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DcaSignal"
+        "400":
+          description: "`limit` fora de 1 a 200."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/dca-signals/{signalId}/approve:
+    post:
+      operationId: approveDcaSignal
+      summary: Aprova a compra de um sinal pendente
+      description: |
+        Cria a ordem de compra pela saga, na mesma transação da decisão: a
+        reserva do saldo e o pedido ao Trading Engine (`ordered`), ou a ordem
+        recusada, sem saldo (`rejected`). Publica `strategy.signal.decided`.
+      parameters:
+        - $ref: "#/components/parameters/SignalId"
+      responses:
+        "200":
+          description: O sinal decidido, com a ordem.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DcaSignal"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: O sinal não está esperando aprovação (já foi decidido, ou é só um alerta). Nada mudou.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/dca-signals/{signalId}/dismiss:
+    post:
+      operationId: dismissDcaSignal
+      summary: Dispensa a compra de um sinal pendente
+      description: Nada é comprado. Publica `strategy.signal.decided`.
+      parameters:
+        - $ref: "#/components/parameters/SignalId"
+      responses:
+        "200":
+          description: O sinal dispensado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DcaSignal"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: O sinal não está esperando aprovação. Nada mudou.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/assets:
+    get:
+      operationId: listAssets
+      summary: Lista os ativos que podem ser negociados
+      responses:
+        "200":
+          description: Os ativos, em ordem de símbolo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assets]
+                properties:
+                  assets:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Asset"
+  /api/orders:
+    get:
+      operationId: listOrders
+      summary: Lista as ordens mais recentes do perfil
+      parameters:
+        - $ref: "#/components/parameters/ProfileHeader"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: As ordens, da mais nova para a mais antiga, em qualquer estado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [orders]
+                properties:
+                  orders:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Order"
+        "400":
+          description: "`limit` fora de 1 a 200."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    post:
+      operationId: createOrder
+      summary: Cria uma ordem de compra ou de venda
+      description: |
+        Reserva o saldo (compra) ou a quantidade do ativo (venda) e pede a
+        execução ao Trading Engine, na mesma transação. Sem saldo ou
+        quantidade, nada é reservado e a ordem fica registrada como `rejected`.
+
+        A compra informa `amount`; a venda, `quantity`. Nunca os dois.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderRequest"
+      responses:
+        "202":
+          description: Saldo ou quantidade reservados, e execução pedida.
+          headers:
+            Location:
+              description: Onde consultar a ordem.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderAccepted"
+        "400":
+          description: O corpo não é o JSON esperado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Saldo (compra) ou quantidade (venda) insuficiente. Nada foi reservado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderRejected"
+        "422":
+          description: Pedido inválido (valor, quantidade, ativo ou conta).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/orders/{orderId}:
+    get:
+      operationId: getOrder
+      summary: Consulta uma ordem
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: A ordem, no estado atual.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "400":
+          description: O id não é um UUID.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Ordem não encontrada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+components:
+  parameters:
+    ProfileHeader:
+      name: X-Profile-Id
+      in: header
+      required: false
+      description: O perfil (a pessoa). Sem o cabeçalho, o perfil Principal. Um valor que não é UUID é recusado com 422.
+      schema:
+        type: string
+        format: uuid
+    AccountId:
+      name: accountId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    SignalId:
+      name: signalId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PlanId:
+      name: planId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    LoanId:
+      name: loanId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: O corpo não é o JSON esperado, ou o id no caminho não é um UUID.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: A conta (ou a assinatura) não existe.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Insufficient:
+      description: Saldo (ou limite) insuficiente. Nada foi alterado.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Invalid:
+      description: Pedido inválido (valor, data, tipo, ou uma conta citada no corpo que não existe).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Money:
+      type: string
+      pattern: '^[0-9]{1,15}(\.[0-9]{1,2})?$'
+      examples: ["100.00"]
+    SignedMoney:
+      type: string
+      pattern: '^-?[0-9]{1,15}(\.[0-9]{1,2})?$'
+      description: Negativo é dívida (cartão de crédito).
+      examples: ["-450.00"]
+    Date:
+      type: string
+      format: date
+      examples: ["2026-11-16"]
+    AccountType:
+      type: string
+      enum: [checking, savings, brokerage, credit_card, fgts, pension, loan]
+      description: "`loan` (financiamento) só é criado por `/api/loans`."
+    CreateAccountRequest:
+      type: object
+      additionalProperties: false
+      required: [name, type]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+          description: Opcional. Repetir o pedido com o mesmo id não cria outra conta.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        institution:
+          type: string
+          maxLength: 120
+        type:
+          $ref: "#/components/schemas/AccountType"
+        openingBalance:
+          $ref: "#/components/schemas/Money"
+          description: |
+            O saldo com que a conta começa. Não é receita: não entra no
+            extrato nem nos gastos por categoria. Só nas contas com extrato;
+            em `fgts` e `pension`, o saldo é informado em `/snapshots`.
+        creditLimit:
+          $ref: "#/components/schemas/Money"
+          description: Só no cartão de crédito, onde é obrigatório. Maior que zero.
+    Account:
+      type: object
+      required:
+        - accountId
+        - name
+        - institution
+        - type
+        - currency
+        - trackingMode
+        - profileId
+        - available
+        - reserved
+        - creditLimit
+        - accountVersion
+        - createdAt
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        institution:
+          type: string
+        type:
+          $ref: "#/components/schemas/AccountType"
+        currency:
+          type: string
+          examples: ["BRL"]
+        trackingMode:
+          type: string
+          enum: [transactions, balance_snapshot, loan]
+          description: |
+            `transactions`: a conta tem extrato. `balance_snapshot`: só o saldo
+            é informado. `loan`: financiamento; o saldo é o saldo devedor,
+            negativo, informado em `/api/loans/{loanId}/statements`.
+        profileId:
+          type: string
+          format: uuid
+          description: O perfil (a pessoa) dono da conta.
+        available:
+          $ref: "#/components/schemas/SignedMoney"
+        reserved:
+          $ref: "#/components/schemas/Money"
+          description: Reservado por ordens de compra em andamento.
+        creditLimit:
+          $ref: "#/components/schemas/Money"
+        accountVersion:
+          type: integer
+          minimum: 1
+          description: Sobe a cada mudança de saldo. É a mesma versão dos eventos e dos resumos.
+        createdAt:
+          type: string
+          format: date-time
+    CreateTransactionRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, amount, category, occurredOn]
+      properties:
+        kind:
+          type: string
+          enum: [income, expense]
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Sempre positivo. A direção vem de `kind`.
+        category:
+          type: string
+          minLength: 1
+          maxLength: 60
+        description:
+          type: string
+          maxLength: 200
+        occurredOn:
+          $ref: "#/components/schemas/Date"
+    Transaction:
+      type: object
+      required: [transactionId, accountId, kind, amount, description, occurredOn, accountVersion, createdAt]
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [income, expense, transfer_in, transfer_out]
+        amount:
+          $ref: "#/components/schemas/Money"
+        category:
+          type: string
+          description: Só em receita e gasto.
+        description:
+          type: string
+        transferId:
+          type: string
+          format: uuid
+          description: Só nas duas pontas de uma transferência.
+        externalId:
+          type: string
+          description: Só nos lançamentos importados de um extrato. O id da transação no banco (FITID).
+        occurredOn:
+          $ref: "#/components/schemas/Date"
+        accountVersion:
+          type: integer
+          description: A versão da conta depois deste lançamento.
+        createdAt:
+          type: string
+          format: date-time
+    CreateSnapshotRequest:
+      type: object
+      additionalProperties: false
+      required: [balance, asOf]
+      properties:
+        balance:
+          $ref: "#/components/schemas/Money"
+          description: O saldo na data. Zero vale.
+        asOf:
+          $ref: "#/components/schemas/Date"
+    Snapshot:
+      type: object
+      required: [accountId, asOf, balance]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        asOf:
+          $ref: "#/components/schemas/Date"
+        balance:
+          $ref: "#/components/schemas/Money"
+    RecordedSnapshot:
+      allOf:
+        - $ref: "#/components/schemas/Snapshot"
+        - type: object
+          required: [accountVersion]
+          properties:
+            accountVersion:
+              type: integer
+    CreateTransferRequest:
+      type: object
+      additionalProperties: false
+      required: [fromAccountId, toAccountId, amount, occurredOn]
+      properties:
+        fromAccountId:
+          type: string
+          format: uuid
+        toAccountId:
+          type: string
+          format: uuid
+        amount:
+          $ref: "#/components/schemas/Money"
+        description:
+          type: string
+          maxLength: 200
+        occurredOn:
+          $ref: "#/components/schemas/Date"
+    Transfer:
+      type: object
+      required:
+        - transferId
+        - fromAccountId
+        - toAccountId
+        - amount
+        - description
+        - occurredOn
+        - fromAccountVersion
+        - toAccountVersion
+        - createdAt
+      properties:
+        transferId:
+          type: string
+          format: uuid
+        fromAccountId:
+          type: string
+          format: uuid
+        toAccountId:
+          type: string
+          format: uuid
+        amount:
+          $ref: "#/components/schemas/Money"
+        description:
+          type: string
+        occurredOn:
+          $ref: "#/components/schemas/Date"
+        fromAccountVersion:
+          type: integer
+        toAccountVersion:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+    CreateSubscriptionRequest:
+      type: object
+      additionalProperties: false
+      required: [accountId, name, amount, category, billingDay]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+          description: A conta (ou o cartão) em que a assinatura é cobrada.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        amount:
+          $ref: "#/components/schemas/Money"
+        category:
+          type: string
+          minLength: 1
+          maxLength: 60
+        billingDay:
+          type: integer
+          minimum: 1
+          maximum: 31
+    Subscription:
+      type: object
+      required: [subscriptionId, accountId, name, amount, category, billingDay, createdAt]
+      properties:
+        subscriptionId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        amount:
+          $ref: "#/components/schemas/Money"
+        category:
+          type: string
+        billingDay:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+    ImportRequest:
+      type: object
+      additionalProperties: false
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          description: |
+            O texto do extrato OFX (1.x ou 2.x), em UTF-8. O painel converte
+            os arquivos em windows-1252, comuns nos bancos brasileiros.
+        fileName:
+          type: string
+          description: Só para o log.
+    ImportResult:
+      type: object
+      required: [importId, imported, duplicates, skipped, transactions, available, accountVersion]
+      properties:
+        importId:
+          type: string
+          format: uuid
+          description: É o `correlationId` dos eventos dos lançamentos importados.
+        imported:
+          type: integer
+          description: Lançamentos novos.
+        duplicates:
+          type: integer
+          description: Transações que já estavam na conta (o mesmo extrato importado de novo).
+        skipped:
+          type: integer
+          description: Transações de valor zero.
+        transactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Transaction"
+        available:
+          $ref: "#/components/schemas/SignedMoney"
+          description: O saldo da conta depois da importação.
+        accountVersion:
+          type: integer
+        bankBalance:
+          $ref: "#/components/schemas/SignedMoney"
+          description: O saldo final que o banco informa no extrato (LEDGERBAL), se houver.
+    SalaryRequest:
+      type: object
+      additionalProperties: false
+      required: [name, gross, net, payDay]
+      properties:
+        salaryId:
+          type: string
+          format: uuid
+          description: Só na criação, e opcional. Repetir o pedido com o mesmo id não cadastra outro.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: De onde vem o salário, por exemplo o nome da empresa.
+        gross:
+          $ref: "#/components/schemas/Money"
+          description: Bruto mensal. É a base do FGTS.
+        net:
+          $ref: "#/components/schemas/Money"
+          description: Líquido mensal, o que cai na conta. Não passa do bruto.
+        payDay:
+          type: integer
+          minimum: 1
+          maximum: 31
+        accountId:
+          type: string
+          format: uuid
+          description: A conta (com extrato) em que o salário cai. Opcional.
+        fgts:
+          type: boolean
+          default: true
+          description: |
+            Carteira assinada. 8% do bruto vai para o FGTS todo mês, e há 13º.
+            Na criação, sem o campo, sim. Na alteração (PUT) é obrigatório: o
+            salário é trocado inteiro.
+        vacationMonth:
+          type: integer
+          minimum: 1
+          maximum: 12
+          description: O mês das férias, em que entra o terço. Opcional.
+    Salary:
+      type: object
+      required: [salaryId, name, gross, net, payDay, fgts, profileId, version, active, updatedAt]
+      properties:
+        salaryId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        gross:
+          $ref: "#/components/schemas/Money"
+        net:
+          $ref: "#/components/schemas/Money"
+        payDay:
+          type: integer
+        accountId:
+          type: string
+          format: uuid
+        fgts:
+          type: boolean
+        vacationMonth:
+          type: integer
+        profileId:
+          type: string
+          format: uuid
+          description: O perfil (a pessoa) que recebe o salário.
+        version:
+          type: integer
+          description: Sobe a cada mudança. É a mesma versão do `salary.updated`.
+        active:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+    SalaryList:
+      type: object
+      required: [salaries, monthlyGross, monthlyNet, monthlyFgts]
+      properties:
+        salaries:
+          type: array
+          items:
+            $ref: "#/components/schemas/Salary"
+        monthlyGross:
+          $ref: "#/components/schemas/Money"
+        monthlyNet:
+          $ref: "#/components/schemas/Money"
+        monthlyFgts:
+          $ref: "#/components/schemas/Money"
+          description: O depósito mensal no FGTS, 8% do bruto dos salários com FGTS.
+    Profile:
+      type: object
+      required: [profileId, name, createdAt]
+      properties:
+        profileId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    CreateProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        profileId:
+          type: string
+          format: uuid
+          description: Opcional. Repetir o pedido com o mesmo id não cria outro perfil.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+    DcaPlanRequest:
+      type: object
+      additionalProperties: false
+      required: [accountId, symbol, amount, frequency, day, mode]
+      properties:
+        planId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+          description: A conta de corretora que compra.
+        symbol:
+          type: string
+          examples: ["BTC"]
+        amount:
+          $ref: "#/components/schemas/Money"
+        frequency:
+          type: string
+          enum: [monthly, weekly]
+        day:
+          type: integer
+          minimum: 1
+          maximum: 28
+          description: Dia do mês (1 a 28) ou da semana (1, segunda, a 7, domingo).
+        mode:
+          type: string
+          enum: [alert, order]
+          description: "alert: só avisa. order: propõe a compra, que você aprova; aprovada, sai pela saga, na corretora simulada."
+    DcaPlan:
+      type: object
+      required: [planId, accountId, symbol, amount, frequency, day, mode, active, startsOn, signals, createdAt]
+      properties:
+        planId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        symbol:
+          type: string
+        amount:
+          $ref: "#/components/schemas/Money"
+        frequency:
+          type: string
+          enum: [monthly, weekly]
+        day:
+          type: integer
+        mode:
+          type: string
+          enum: [alert, order]
+        active:
+          type: boolean
+        startsOn:
+          $ref: "#/components/schemas/Date"
+        lastDueOn:
+          $ref: "#/components/schemas/Date"
+        nextDueOn:
+          $ref: "#/components/schemas/Date"
+          description: A próxima data do calendário. Ausente num plano encerrado.
+        signals:
+          type: integer
+          description: Quantos sinais o plano já gerou.
+        createdAt:
+          type: string
+          format: date-time
+    DcaSignal:
+      type: object
+      required: [signalId, planId, dueOn, status, accountId, symbol, amount, createdAt]
+      properties:
+        signalId:
+          type: string
+          format: uuid
+        planId:
+          type: string
+          format: uuid
+        dueOn:
+          $ref: "#/components/schemas/Date"
+        status:
+          type: string
+          enum: [alerted, pending, ordered, rejected, dismissed]
+          description: |
+            alerted: só alerta. pending: a compra espera a aprovação. ordered:
+            aprovada, a ordem foi criada. rejected: aprovada, mas sem saldo.
+            dismissed: dispensada.
+        orderId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        symbol:
+          type: string
+        amount:
+          $ref: "#/components/schemas/Money"
+        createdAt:
+          type: string
+          format: date-time
+    MoveRequest:
+      type: object
+      additionalProperties: false
+      required: [profileId]
+      properties:
+        profileId:
+          type: string
+          format: uuid
+          description: O perfil para onde vai.
+    Rate:
+      type: string
+      pattern: '^[0-9]{1,2}([.][0-9]{1,4})?$'
+      description: Taxa efetiva ao ano, em porcento.
+      examples: ["8.47"]
+    LoanTerms:
+      type: object
+      additionalProperties: false
+      required: [name, system, annualRate]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        lender:
+          type: string
+          maxLength: 120
+          examples: ["Caixa"]
+        system:
+          type: string
+          enum: [sac, price]
+          description: "SAC: amortização constante, parcela que cai. Price: parcela constante."
+        annualRate:
+          $ref: "#/components/schemas/Rate"
+        monthlyFees:
+          $ref: "#/components/schemas/Money"
+          description: Seguros e taxa de administração, por mês. Sem o campo, zero.
+        originalAmount:
+          $ref: "#/components/schemas/Money"
+          description: O valor financiado no contrato. Só informativo.
+    LoanStatementRequest:
+      type: object
+      additionalProperties: false
+      required: [outstanding, remainingMonths, nextDueDate, asOf]
+      properties:
+        outstanding:
+          $ref: "#/components/schemas/Money"
+          description: Saldo devedor na data. Zero é quitado.
+        remainingMonths:
+          type: integer
+          minimum: 0
+          maximum: 600
+          description: Parcelas que faltam, a partir de `nextDueDate`. Zero só com saldo zero.
+        nextDueDate:
+          $ref: "#/components/schemas/Date"
+        asOf:
+          $ref: "#/components/schemas/Date"
+          description: A data do saldo devedor. Não pode ser futura.
+    CreateLoanRequest:
+      type: object
+      required: [name, system, annualRate, outstanding, remainingMonths, nextDueDate, asOf]
+      properties:
+        loanId:
+          type: string
+          format: uuid
+          description: Opcional. Repetir o pedido com o mesmo id não cadastra outro.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        lender:
+          type: string
+          maxLength: 120
+        system:
+          type: string
+          enum: [sac, price]
+        annualRate:
+          $ref: "#/components/schemas/Rate"
+        monthlyFees:
+          $ref: "#/components/schemas/Money"
+        originalAmount:
+          $ref: "#/components/schemas/Money"
+        outstanding:
+          $ref: "#/components/schemas/Money"
+          description: Saldo devedor hoje, maior que zero.
+        remainingMonths:
+          type: integer
+          minimum: 1
+          maximum: 600
+        nextDueDate:
+          $ref: "#/components/schemas/Date"
+        asOf:
+          $ref: "#/components/schemas/Date"
+    Loan:
+      type: object
+      required:
+        - loanId
+        - name
+        - lender
+        - system
+        - annualRate
+        - monthlyFees
+        - outstanding
+        - remainingMonths
+        - nextDueDate
+        - asOf
+        - version
+        - accountVersion
+        - updatedAt
+      properties:
+        loanId:
+          type: string
+          format: uuid
+          description: É também o id da conta do financiamento.
+        name:
+          type: string
+        lender:
+          type: string
+        system:
+          type: string
+          enum: [sac, price]
+        annualRate:
+          type: string
+        monthlyFees:
+          $ref: "#/components/schemas/Money"
+        originalAmount:
+          $ref: "#/components/schemas/Money"
+        outstanding:
+          $ref: "#/components/schemas/Money"
+        remainingMonths:
+          type: integer
+        nextDueDate:
+          $ref: "#/components/schemas/Date"
+        asOf:
+          $ref: "#/components/schemas/Date"
+        version:
+          type: integer
+          description: Sobe a cada mudança do financiamento (`loan.updated`).
+        accountVersion:
+          type: integer
+          description: A versão da conta do financiamento, como nas outras contas.
+        updatedAt:
+          type: string
+          format: date-time
+    Decimal:
+      type: string
+      pattern: '^[0-9]+(\.[0-9]{1,10})?$'
+      examples: ["0.0001631600"]
+    Asset:
+      type: object
+      required: [symbol, name, class]
+      properties:
+        symbol:
+          type: string
+          examples: ["BTC"]
+        name:
+          type: string
+          examples: ["Bitcoin"]
+        class:
+          type: string
+          enum: [crypto, stock, fii, etf, fixed_income]
+    OrderStatus:
+      type: string
+      enum: [reserved, executed, compensated, reversal_requested, reversed, rejected]
+    CreateOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [accountId, symbol, side]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        symbol:
+          type: string
+          pattern: '^[A-Z0-9]{2,12}$'
+          examples: ["BTC"]
+        side:
+          type: string
+          enum: [buy, sell]
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Só na compra. Valor em reais a gastar, maior que zero.
+        quantity:
+          $ref: "#/components/schemas/Decimal"
+          description: Só na venda. Quantidade do ativo a vender, maior que zero.
+    OrderAccepted:
+      type: object
+      required: [orderId, status]
+      properties:
+        orderId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+    OrderRejected:
+      type: object
+      required: [error, orderId, status]
+      properties:
+        error:
+          type: string
+        orderId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+    Order:
+      type: object
+      required: [orderId, accountId, symbol, side, status, origin, expiresAt, createdAt, updatedAt]
+      properties:
+        orderId:
+          type: string
+          format: uuid
+        accountId:
+          type: string
+          format: uuid
+        symbol:
+          type: string
+        side:
+          type: string
+          enum: [buy, sell]
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Compra. Valor pedido, em reais.
+        quantity:
+          $ref: "#/components/schemas/Decimal"
+          description: Venda. Quantidade pedida.
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        origin:
+          type: string
+          enum: [panel, claude, alert]
+          description: "Quem pediu a ordem: alert é o sinal de um plano DCA (ADR-037)."
+        executedQuantity:
+          $ref: "#/components/schemas/Decimal"
+        executedPrice:
+          $ref: "#/components/schemas/Decimal"
+        executedAmount:
+          $ref: "#/components/schemas/Money"
+        fees:
+          $ref: "#/components/schemas/Money"
+        reversalResult:
+          type: string
+          pattern: '^-?[0-9]+(\.[0-9]{1,2})?$'
+          description: |
+            Só em `reversed`. O que sobrou (positivo) ou faltou (negativo), em
+            reais, quando uma execução atrasada foi desfeita na corretora.
+        failureReason:
+          type: string
+          enum:
+            - insufficient_funds
+            - insufficient_position
+            - exchange_rejected
+            - exchange_unavailable
+            - expired
+            - timeout
+            - late_execution
+          description: |
+            Por que a ordem não foi executada. `late_execution` é o motivo de
+            uma ordem em `reversal_requested` ou `reversed`: a execução chegou
+            depois do prazo e está sendo, ou foi, desfeita.
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string

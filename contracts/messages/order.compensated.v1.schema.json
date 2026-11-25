@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jesseantonio/personal-wealth-manager/contracts/messages/order.compensated.v1.schema.json",
+  "title": "OrderCompensatedV1",
+  "description": "Evento do Core: a reserva da ordem foi liberada, por falha na execução ou por prazo esgotado.",
+  "x-kind": "event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "orderId",
+    "accountId",
+    "symbol",
+    "side",
+    "reason",
+    "accountVersion",
+    "compensatedAt"
+  ],
+  "properties": {
+    "orderId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "symbol": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]{2,12}$",
+      "description": "Código do ativo, por exemplo BTC."
+    },
+    "side": {
+      "type": "string",
+      "enum": [
+        "buy",
+        "sell"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "execution_failed",
+        "timeout"
+      ]
+    },
+    "releasedAmount": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,2})?$",
+      "description": "Compra: valor devolvido ao saldo disponível. Decimal em texto, em reais."
+    },
+    "releasedQuantity": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,10})?$",
+      "description": "Venda: quantidade devolvida à posição. Decimal em texto."
+    },
+    "accountVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Versão da conta depois desta mudança. Consumidores ignoram versões menores ou iguais à última aplicada."
+    },
+    "compensatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

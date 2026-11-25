@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jesseantonio/personal-wealth-manager/contracts/messages/balance.updated.v1.schema.json",
+  "title": "BalanceUpdatedV1",
+  "description": "Evento do Core: como ficou uma conta depois de uma mudança de saldo. Leva o estado inteiro, e não a diferença: quem consome fica com o evento de maior accountVersion e ignora os outros.",
+  "x-kind": "event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "accountId",
+    "name",
+    "institution",
+    "type",
+    "currency",
+    "available",
+    "reserved",
+    "accountVersion",
+    "reason",
+    "updatedAt"
+  ],
+  "properties": {
+    "accountId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "institution": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "Banco ou corretora. Pode ser vazio."
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "checking",
+        "savings",
+        "brokerage",
+        "fgts",
+        "pension",
+        "credit_card",
+        "loan"
+      ]
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "available": {
+      "type": "string",
+      "pattern": "^-?[0-9]+(\\.[0-9]{1,2})?$",
+      "description": "Saldo disponível. Decimal em texto, em reais. Negativo é dívida (cartão de crédito)."
+    },
+    "reserved": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,2})?$",
+      "description": "Saldo reservado por ordens de compra em andamento. Decimal em texto, em reais."
+    },
+    "profileId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "O perfil (a pessoa) a que a conta pertence (ADR-036). Sem o campo, o perfil Principal: 0193a1c4-0000-7000-8000-000000000001."
+    },
+    "accountVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Versão da conta depois desta mudança. Consumidores ignoram versões menores ou iguais à última aplicada."
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "account_opened",
+        "transaction",
+        "transfer",
+        "snapshot",
+        "order_reserved",
+        "order_executed",
+        "order_compensated",
+        "profile_changed"
+      ],
+      "description": "O que mudou o saldo. profile_changed: a conta mudou de perfil (ADR-036), e o saldo ficou igual."
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

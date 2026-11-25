@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jesseantonio/personal-wealth-manager/contracts/messages/salary.updated.v1.schema.json",
+  "title": "SalaryUpdatedV1",
+  "description": "Evento do Core: um salário foi cadastrado, mudou ou foi encerrado. Leva o estado inteiro, e não a diferença: quem consome fica com a maior version e ignora as outras (ADR-029).",
+  "x-kind": "event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "salaryId",
+    "version",
+    "name",
+    "gross",
+    "net",
+    "payDay",
+    "fgts",
+    "active",
+    "updatedAt"
+  ],
+  "properties": {
+    "salaryId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Sobe a cada mudança do salário. Consumidores ignoram versões menores ou iguais à última aplicada."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "De onde vem o salário, por exemplo o nome da empresa."
+    },
+    "gross": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,2})?$",
+      "description": "Salário bruto mensal, em reais. É a base do depósito do FGTS."
+    },
+    "net": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,2})?$",
+      "description": "Salário líquido mensal, em reais: o que cai na conta."
+    },
+    "payDay": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 31,
+      "description": "Dia do mês em que o salário é pago."
+    },
+    "accountId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Conta em que o salário cai. Opcional."
+    },
+    "fgts": {
+      "type": "boolean",
+      "description": "Se o salário tem FGTS (carteira assinada): 8% do bruto por mês, mais o 13º."
+    },
+    "vacationMonth": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 12,
+      "description": "Mês das férias, em que entra o terço de férias. Opcional."
+    },
+    "profileId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "O perfil (a pessoa) a que o salário pertence (ADR-036). Sem o campo, o perfil Principal: 0193a1c4-0000-7000-8000-000000000001."
+    },
+    "active": {
+      "type": "boolean",
+      "description": "Falso quando o salário foi encerrado."
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

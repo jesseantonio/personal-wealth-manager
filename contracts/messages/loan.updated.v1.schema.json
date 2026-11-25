@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jesseantonio/personal-wealth-manager/contracts/messages/loan.updated.v1.schema.json",
+  "title": "LoanUpdatedV1",
+  "description": "Evento do Core: um financiamento foi cadastrado, teve as condições alteradas ou um saldo devedor informado. Leva o estado inteiro: quem consome fica com a maior version (ADR-029). O saldo devedor também chega como dívida pelo balance.updated da conta do financiamento.",
+  "x-kind": "event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "loanId",
+    "version",
+    "name",
+    "lender",
+    "system",
+    "annualRate",
+    "monthlyFees",
+    "outstanding",
+    "remainingMonths",
+    "nextDueDate",
+    "asOf",
+    "updatedAt"
+  ],
+  "properties": {
+    "loanId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "É também o id da conta do financiamento (tipo loan)."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Sobe a cada mudança do financiamento. Consumidores ignoram versões menores ou iguais à última aplicada."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "lender": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "Quem emprestou, por exemplo Caixa. Pode ser vazio."
+    },
+    "system": {
+      "type": "string",
+      "enum": [
+        "sac",
+        "price"
+      ],
+      "description": "Sistema de amortização: SAC (amortização constante, parcela que cai) ou Price (parcela constante)."
+    },
+    "annualRate": {
+      "type": "string",
+      "pattern": "^[0-9]{1,2}(\\.[0-9]{1,4})?$",
+      "description": "Taxa de juros efetiva ao ano, em porcento, como no contrato (\"8.47\")."
+    },
+    "monthlyFees": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,2})?$",
+      "description": "Seguros e taxa de administração somados, em reais por mês."
+    },
+    "outstanding": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,2})?$",
+      "description": "Saldo devedor na data asOf, em reais, como no demonstrativo."
+    },
+    "remainingMonths": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 600,
+      "description": "Parcelas que faltam a partir de nextDueDate. Zero quando o financiamento foi quitado."
+    },
+    "nextDueDate": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "Vencimento da próxima parcela (AAAA-MM-DD)."
+    },
+    "asOf": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "Data do saldo devedor informado (AAAA-MM-DD)."
+    },
+    "originalAmount": {
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]{1,2})?$",
+      "description": "Valor financiado no contrato, em reais. Opcional, só informativo."
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
