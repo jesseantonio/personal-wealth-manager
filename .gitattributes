@@ -1,0 +1,6 @@
+# Fins de linha LF em tudo: scripts e Dockerfiles com CRLF quebram dentro dos contêineres Linux.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary

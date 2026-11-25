@@ -1,0 +1,12 @@
+go 1.27
+
+use (
+	./contracts
+	./libs/go
+	./services/collector
+	./services/core
+	./services/exchange-sim
+	./services/assistant
+	./services/notification
+	./services/trading
+)

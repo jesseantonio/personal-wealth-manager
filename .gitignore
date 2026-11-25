@@ -1,0 +1,46 @@
+# Ambiente e segredos
+.env
+.env.*
+!.env.example
+
+# Go
+/bin/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Front
+node_modules/
+web/dist/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl.bak
+
+# Editores e sistema
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# Pasta temporária de scripts/gen-contracts.sh --check
+.gen-check.*/
+
+# Pasta temporária dos scripts de falha (respostas das rajadas de ordens)
+.burst.*/
+
+# Anotações de trabalho locais, fora do repositório.
+CLAUDE.md
+docs/adr/
+/decisoes-arquitetura.md

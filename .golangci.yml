@@ -1,0 +1,18 @@
+version: "2"
+
+run:
+  # Inclui os testes de integração (//go:build integration) na análise.
+  build-tags:
+    - integration
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - noctx
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
