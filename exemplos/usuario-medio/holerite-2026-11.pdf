@@ -1,0 +1,92 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 2845 >>
+stream
+0.92 g 40 804 515 20 re f
+0 G 0.6 w 40 804 515 20 re S
+0.35 g BT /F2 9 Tf 52 810 Td (EXEMPLO FICTICIO PARA TESTE - NAO E UM DOCUMENTO REAL) Tj ET
+0.45 g BT /F1 7 Tf 40 20 Td (Gerado por exemplos/usuario-medio/gerar.py \(personal-wealth-manager\). Dados inventados.) Tj ET
+0 g BT /F2 14 Tf 40 780 Td (DEMONSTRATIVO DE PAGAMENTO DE SALARIO) Tj ET
+0 g BT /F1 10 Tf 40 762 Td (Competencia: novembro/2026  -  Pagamento: 05/12/2026) Tj ET
+0 G 0.6 w 40 692 515 58 re S
+0 g BT /F1 9 Tf 50 734 Td (Empregador: Empresa Exemplo Comercio Ltda   CNPJ: 00.000.000/0001-00) Tj ET
+0 g BT /F1 9 Tf 50 718 Td (Funcionaria: Ana Paula Exemplo   Cargo: Analista Administrativa) Tj ET
+0 g BT /F1 9 Tf 50 702 Td (Admissao: 03/03/2021   Matricula: 000123   Regime: CLT) Tj ET
+0.9 g 40 664 515 20 re f
+0 G 0.6 w 40 664 515 20 re S
+0 g BT /F2 9 Tf 48 670 Td (Cod.) Tj ET
+0 g BT /F2 9 Tf 90 670 Td (Descricao) Tj ET
+0 g BT /F2 9 Tf 300 670 Td (Referencia) Tj ET
+0 g BT /F2 9 Tf 408.52 670 Td (Vencimentos) Tj ET
+0 g BT /F2 9 Tf 505.88 670 Td (Descontos) Tj ET
+0 g BT /F1 9 Tf 48 650 Td (001) Tj ET
+0 g BT /F1 9 Tf 90 650 Td (Salario base) Tj ET
+0 g BT /F1 9 Tf 300 650 Td (30 dias) Tj ET
+0 g BT /F1 9 Tf 422.56 650 Td (5.200,00) Tj ET
+0 g BT /F1 9 Tf 48 630 Td (901) Tj ET
+0 g BT /F1 9 Tf 90 630 Td (INSS \(tabela progressiva\)) Tj ET
+0 g BT /F1 9 Tf 300 630 Td () Tj ET
+0 g BT /F1 9 Tf 519.92 630 Td (548,76) Tj ET
+0 g BT /F1 9 Tf 48 610 Td (902) Tj ET
+0 g BT /F1 9 Tf 90 610 Td (IRRF) Tj ET
+0 g BT /F1 9 Tf 300 610 Td (isento) Tj ET
+0 g BT /F1 9 Tf 529.28 610 Td (0,00) Tj ET
+0 g BT /F1 9 Tf 48 590 Td (910) Tj ET
+0 g BT /F1 9 Tf 90 590 Td (Vale-transporte) Tj ET
+0 g BT /F1 9 Tf 300 590 Td (6%) Tj ET
+0 g BT /F1 9 Tf 519.92 590 Td (312,00) Tj ET
+0 g BT /F1 9 Tf 48 570 Td (920) Tj ET
+0 g BT /F1 9 Tf 90 570 Td (Plano de saude \(coparticipacao\)) Tj ET
+0 g BT /F1 9 Tf 300 570 Td () Tj ET
+0 g BT /F1 9 Tf 524.6 570 Td (89,90) Tj ET
+0 G 0.6 w 40 554 m 555 554 l S
+0 g BT /F2 10 Tf 48 536 Td (Totais) Tj ET
+0 g BT /F2 10 Tf 418.4 536 Td (5.200,00) Tj ET
+0 g BT /F2 10 Tf 516.8 536 Td (950,66) Tj ET
+0.92 g 330 494 225 28 re f
+0 G 0.6 w 330 494 225 28 re S
+0 g BT /F2 11 Tf 340 504 Td (Valor liquido) Tj ET
+0 g BT /F2 12 Tf 479.36 504 Td (R$ 4.249,34) Tj ET
+0 G 0.6 w 40 430 515 40 re S
+0.35 g BT /F1 8 Tf 50 456 Td (Salario base) Tj ET
+0 g BT /F2 10 Tf 50 440 Td (5.200,00) Tj ET
+0.35 g BT /F1 8 Tf 151 456 Td (Base INSS) Tj ET
+0 g BT /F2 10 Tf 151 440 Td (5.200,00) Tj ET
+0.35 g BT /F1 8 Tf 252 456 Td (Base FGTS) Tj ET
+0 g BT /F2 10 Tf 252 440 Td (5.200,00) Tj ET
+0.35 g BT /F1 8 Tf 353 456 Td (FGTS do mes \(8%\)) Tj ET
+0 g BT /F2 10 Tf 353 440 Td (416,00) Tj ET
+0.35 g BT /F1 8 Tf 454 456 Td (Base IRRF) Tj ET
+0 g BT /F2 10 Tf 454 440 Td (4.651,24) Tj ET
+0.35 g BT /F1 8 Tf 40 396 Td (Credito em conta: Conta corrente  -  Banco Exemplo  -  ag. 0001  c/c 00000-0) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000348 00000 n 
+0000000450 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+3347
+%%EOF

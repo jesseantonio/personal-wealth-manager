@@ -1,0 +1,83 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 2509 >>
+stream
+0.92 g 40 804 515 20 re f
+0 G 0.6 w 40 804 515 20 re S
+0.35 g BT /F2 9 Tf 52 810 Td (EXEMPLO FICTICIO PARA TESTE - NAO E UM DOCUMENTO REAL) Tj ET
+0.45 g BT /F1 7 Tf 40 20 Td (Gerado por exemplos/usuario-medio/gerar.py \(personal-wealth-manager\). Dados inventados.) Tj ET
+0 g BT /F2 14 Tf 40 780 Td (EXTRATO DA CONTA VINCULADA DO FGTS) Tj ET
+0 g BT /F1 10 Tf 40 762 Td (Periodo: 01/08/2026 a 10/11/2026) Tj ET
+0 G 0.6 w 40 708 515 42 re S
+0 g BT /F1 9 Tf 50 734 Td (Trabalhadora: Ana Paula Exemplo   Empregador: Empresa Exemplo Comercio Ltda) Tj ET
+0 g BT /F1 9 Tf 50 718 Td (Data de admissao: 03/03/2021   Categoria: empregado CLT   Situacao: ativa) Tj ET
+0.9 g 40 676 515 20 re f
+0 G 0.6 w 40 676 515 20 re S
+0 g BT /F2 9 Tf 48 682 Td (Data) Tj ET
+0 g BT /F2 9 Tf 120 682 Td (Lancamento) Tj ET
+0 g BT /F2 9 Tf 436.6 682 Td (Valor) Tj ET
+0 g BT /F2 9 Tf 524.6 682 Td (Saldo) Tj ET
+0 g BT /F1 9 Tf 48 662 Td (01/08/2026) Tj ET
+0 g BT /F1 9 Tf 120 662 Td (SALDO ANTERIOR) Tj ET
+0 g BT /F1 9 Tf 505.88 662 Td (21.786,39) Tj ET
+0 g BT /F1 9 Tf 48 642 Td (07/08/2026) Tj ET
+0 g BT /F1 9 Tf 120 642 Td (115 DEPOSITO JULHO/2026) Tj ET
+0 g BT /F1 9 Tf 431.92 642 Td (416,00) Tj ET
+0 g BT /F1 9 Tf 505.88 642 Td (22.202,39) Tj ET
+0 g BT /F1 9 Tf 48 622 Td (10/08/2026) Tj ET
+0 g BT /F1 9 Tf 120 622 Td (CREDITO DE JAM 0,002466) Tj ET
+0 g BT /F1 9 Tf 431.92 622 Td (124,93) Tj ET
+0 g BT /F1 9 Tf 505.88 622 Td (22.327,32) Tj ET
+0 g BT /F1 9 Tf 48 602 Td (05/09/2026) Tj ET
+0 g BT /F1 9 Tf 120 602 Td (115 DEPOSITO AGOSTO/2026) Tj ET
+0 g BT /F1 9 Tf 431.92 602 Td (416,00) Tj ET
+0 g BT /F1 9 Tf 505.88 602 Td (22.743,32) Tj ET
+0 g BT /F1 9 Tf 48 582 Td (10/09/2026) Tj ET
+0 g BT /F1 9 Tf 120 582 Td (CREDITO DE JAM 0,002466) Tj ET
+0 g BT /F1 9 Tf 431.92 582 Td (128,07) Tj ET
+0 g BT /F1 9 Tf 505.88 582 Td (22.871,39) Tj ET
+0 g BT /F1 9 Tf 48 562 Td (07/10/2026) Tj ET
+0 g BT /F1 9 Tf 120 562 Td (115 DEPOSITO SETEMBRO/2026) Tj ET
+0 g BT /F1 9 Tf 431.92 562 Td (416,00) Tj ET
+0 g BT /F1 9 Tf 505.88 562 Td (23.287,39) Tj ET
+0 g BT /F1 9 Tf 48 542 Td (10/10/2026) Tj ET
+0 g BT /F1 9 Tf 120 542 Td (CREDITO DE JAM 0,002466) Tj ET
+0 g BT /F1 9 Tf 431.92 542 Td (131,18) Tj ET
+0 g BT /F1 9 Tf 505.88 542 Td (23.418,57) Tj ET
+0 G 0.6 w 40 524 m 555 524 l S
+0.92 g 300 482 255 28 re f
+0 G 0.6 w 300 482 255 28 re S
+0 g BT /F2 11 Tf 310 492 Td (Saldo em 10/11/2026) Tj ET
+0 g BT /F2 12 Tf 473.12 492 Td (R$ 23.418,57) Tj ET
+0.35 g BT /F1 8 Tf 40 454 Td (O FGTS rende 3% ao ano mais a TR \(JAM\), creditados todo dia 10.) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000348 00000 n 
+0000000450 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+3011
+%%EOF

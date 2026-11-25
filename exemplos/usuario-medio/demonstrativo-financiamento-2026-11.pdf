@@ -1,0 +1,86 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 2689 >>
+stream
+0.92 g 40 804 515 20 re f
+0 G 0.6 w 40 804 515 20 re S
+0.35 g BT /F2 9 Tf 52 810 Td (EXEMPLO FICTICIO PARA TESTE - NAO E UM DOCUMENTO REAL) Tj ET
+0.45 g BT /F1 7 Tf 40 20 Td (Gerado por exemplos/usuario-medio/gerar.py \(personal-wealth-manager\). Dados inventados.) Tj ET
+0 g BT /F2 14 Tf 40 780 Td (DEMONSTRATIVO DE FINANCIAMENTO HABITACIONAL) Tj ET
+0 g BT /F1 10 Tf 40 762 Td (Posicao em 16/11/2026) Tj ET
+0 G 0.6 w 40 692 515 58 re S
+0 g BT /F1 9 Tf 50 734 Td (Instituicao: Caixa Economica Federal \(dados ficticios\)   Contrato: 8.0000.0000000-0) Tj ET
+0 g BT /F1 9 Tf 50 718 Td (Mutuaria: Ana Paula Exemplo   Imovel: apartamento residencial \(exemplo\)) Tj ET
+0 g BT /F1 9 Tf 50 702 Td (Modalidade: SBPE   Sistema de amortizacao: SAC   Indexador: TR) Tj ET
+0 g BT /F1 10 Tf 50 670 Td (Valor financiado) Tj ET
+0 g BT /F2 10 Tf 480.4 670 Td (R$ 180.000,00) Tj ET
+0 G 0.3 w 50 662 m 548 662 l S
+0 g BT /F1 10 Tf 50 650 Td (Prazo total) Tj ET
+0 g BT /F2 10 Tf 501.2 650 Td (360 meses) Tj ET
+0 G 0.3 w 50 642 m 548 642 l S
+0 g BT /F1 10 Tf 50 630 Td (Parcelas pagas) Tj ET
+0 g BT /F2 10 Tf 537.6 630 Td (48) Tj ET
+0 G 0.3 w 50 622 m 548 622 l S
+0 g BT /F1 10 Tf 50 610 Td (Parcelas restantes) Tj ET
+0 g BT /F2 10 Tf 532.4 610 Td (312) Tj ET
+0 G 0.3 w 50 602 m 548 602 l S
+0 g BT /F1 10 Tf 50 590 Td (Taxa de juros nominal) Tj ET
+0 g BT /F2 10 Tf 485.6 590 Td (9,42% ao ano) Tj ET
+0 G 0.3 w 50 582 m 548 582 l S
+0 g BT /F1 10 Tf 50 570 Td (Taxa de juros efetiva) Tj ET
+0 g BT /F2 10 Tf 485.6 570 Td (9,85% ao ano) Tj ET
+0 G 0.3 w 50 562 m 548 562 l S
+0 g BT /F1 10 Tf 50 550 Td (Saldo devedor em 16/11/2026) Tj ET
+0 g BT /F2 10 Tf 480.4 550 Td (R$ 158.311,74) Tj ET
+0 G 0.3 w 50 542 m 548 542 l S
+0 g BT /F1 10 Tf 50 530 Td (Proximo vencimento) Tj ET
+0 g BT /F2 10 Tf 496.0 530 Td (15/12/2026) Tj ET
+0 G 0.3 w 50 522 m 548 522 l S
+0 g BT /F2 11 Tf 40 494 Td (Composicao da proxima prestacao \(15/12/2026\)) Tj ET
+0 g BT /F1 10 Tf 50 472 Td (Amortizacao) Tj ET
+0 g BT /F1 10 Tf 516.8 472 Td (507,41) Tj ET
+0 g BT /F1 10 Tf 50 454 Td (Juros) Tj ET
+0 g BT /F1 10 Tf 506.4 454 Td (1.244,01) Tj ET
+0 g BT /F1 10 Tf 50 436 Td (Seguro MIP) Tj ET
+0 g BT /F1 10 Tf 522.0 436 Td (38,22) Tj ET
+0 g BT /F1 10 Tf 50 418 Td (Seguro DFI) Tj ET
+0 g BT /F1 10 Tf 522.0 418 Td (11,25) Tj ET
+0 g BT /F1 10 Tf 50 400 Td (Taxa de administracao) Tj ET
+0 g BT /F1 10 Tf 522.0 400 Td (12,00) Tj ET
+0 G 0.6 w 50 390 m 548 390 l S
+0.92 g 300 362 255 28 re f
+0 G 0.6 w 300 362 255 28 re S
+0 g BT /F2 11 Tf 310 372 Td (Prestacao) Tj ET
+0 g BT /F2 12 Tf 479.36 372 Td (R$ 1.812,89) Tj ET
+0.35 g BT /F1 8 Tf 40 334 Td (O saldo devedor e corrigido pela TR. Amortizacoes extras podem usar o FGTS, nas regras do SFH.) Tj ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000348 00000 n 
+0000000450 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+3191
+%%EOF
