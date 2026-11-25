@@ -1,0 +1,337 @@
+# Sistema completo: infraestrutura (MiniStack, Postgres, NATS), os passos de
+# inicialização (infra-init, infra-nats) e os serviços.
+# Antes do primeiro `up`: cp .env.example .env
+
+name: pwm
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-aws-env: &aws-env
+  AWS_ENDPOINT_URL: http://ministack:4566
+  AWS_REGION: ${AWS_REGION:-us-east-1}
+  AWS_DEFAULT_REGION: ${AWS_REGION:-us-east-1}
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+
+# Os serviços só sobem depois que a infraestrutura foi criada e verificada.
+x-after-infra: &after-infra
+  infra-init:
+    condition: service_completed_successfully
+  infra-nats:
+    condition: service_completed_successfully
+
+# Variáveis comuns dos serviços Go. O "<<" do YAML não junta mapas aninhados:
+# um serviço que declara "environment" precisa incluir "<<: *go-env", senão
+# perde o GOMEMLIMIT.
+x-go-env: &go-env
+  GOMEMLIMIT: 51MiB
+
+# O que todo serviço com banco e mensageria recebe, além do DB_SECRET_ID.
+x-messaging-env: &messaging-env
+  NATS_URL: nats://nats:4222
+  # Espera entre as tentativas de um consumidor, em milissegundos. Vazio usa o
+  # padrão (1 s, 5 s, 15 s e 30 s). Os cenários de falha encurtam a espera.
+  RETRY_BACKOFF_MS: ${RETRY_BACKOFF_MS:-}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+
+x-go-service: &go-service
+  restart: unless-stopped
+  logging: *logging
+  mem_limit: 64m
+  environment:
+    <<: *go-env
+  depends_on: *after-infra
+  healthcheck: &go-healthcheck
+    interval: 10s
+    timeout: 3s
+    retries: 3
+    start_period: 5s
+
+services:
+  # ---------- Infraestrutura ----------
+
+  ministack:
+    image: ministackorg/ministack:1.5.40
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 192m
+    environment:
+      PERSIST_STATE: "1"
+      S3_PERSIST: "1"
+      LOG_LEVEL: WARNING
+    volumes:
+      - ministack-state:/tmp/ministack-state
+      - ministack-s3:/tmp/ministack-data/s3
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4566/_ministack/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  postgres:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 256m
+    # Conexões: até 5 por processo (pool de 4 mais o LISTEN da outbox), com
+    # folga para 3 réplicas do Trading Engine. O limite só custa memória para
+    # as conexões realmente abertas.
+    command: ["postgres", "-c", "max_connections=60", "-c", "shared_buffers=64MB"]
+    environment:
+      POSTGRES_DB: pwm
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?defina POSTGRES_ADMIN_PASSWORD no .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "pwm"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  nats:
+    image: nats:2.15.3-alpine
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 128m
+    command: ["-c", "/etc/nats/nats.conf"]
+    volumes:
+      - ./infra/nats/nats.conf:/etc/nats/nats.conf:ro
+      - nats-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # ---------- Inicialização (rodam e terminam) ----------
+
+  infra-init:
+    build:
+      context: .
+      dockerfile: infra/init/Dockerfile
+    restart: "no"
+    logging: *logging
+    mem_limit: 512m
+    depends_on:
+      ministack:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *aws-env
+      POSTGRES_ADMIN_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?defina POSTGRES_ADMIN_PASSWORD no .env}
+      NOTES_BUCKET: ${NOTES_BUCKET:-pwm-notes}
+      TF_VAR_telegram_bot_token: ${TELEGRAM_BOT_TOKEN:-}
+    volumes:
+      - infra-state:/state
+
+  infra-nats:
+    image: natsio/nats-box:0.20.2
+    restart: "no"
+    logging: *logging
+    depends_on:
+      nats:
+        condition: service_healthy
+    entrypoint: ["sh", "/infra/nats/setup.sh"]
+    environment:
+      NATS_URL: nats://nats:4222
+    volumes:
+      - ./infra/nats:/infra/nats:ro
+
+  # ---------- Serviços ----------
+
+  core:
+    <<: *go-service
+    build:
+      context: .
+      dockerfile: services/core/Dockerfile
+    environment:
+      <<: [*go-env, *aws-env, *messaging-env]
+      DB_SECRET_ID: pwm/db/core
+      ORDER_TIMEOUT_SECONDS: ${ORDER_TIMEOUT_SECONDS:-60}
+      # Para onde o Core repassa /api/analytics/* (os resumos das telas).
+      ANALYTICS_URL: http://analytics:8080
+      # Para onde o Core repassa /api/assistant/* (o chat com o Claude).
+      ASSISTANT_URL: http://assistant:8080
+    ports:
+      - "127.0.0.1:${CORE_PORT:-18080}:8080"
+    healthcheck:
+      <<: *go-healthcheck
+      test: ["CMD", "/app/core", "healthcheck"]
+
+  collector:
+    <<: *go-service
+    build:
+      context: .
+      dockerfile: services/collector/Dockerfile
+    environment:
+      <<: [*go-env, *aws-env, *messaging-env]
+      DB_SECRET_ID: pwm/db/collector
+      # De onde vêm as cotações: a corretora simulada, que segue os preços
+      # reais (EXCHANGE_PRICE_FEED). Sem internet, ela segue com o último preço
+      # que tem, e o Collector não percebe diferença.
+      PRICE_SOURCE_URL: http://exchange-sim:8080
+      PRICE_SOURCE_NAME: exchange-sim
+      PRICE_POLL_SECONDS: ${PRICE_POLL_SECONDS:-10}
+      # fixture: taxas de exemplo que acompanham o serviço. bcb: Banco Central.
+      RATES_SOURCE: ${RATES_SOURCE:-fixture}
+      BCB_URL: ${BCB_URL:-https://api.bcb.gov.br}
+    healthcheck:
+      <<: *go-healthcheck
+      test: ["CMD", "/app/collector", "healthcheck"]
+
+  trading:
+    <<: *go-service
+    build:
+      context: .
+      dockerfile: services/trading/Dockerfile
+    environment:
+      <<: [*go-env, *aws-env, *messaging-env]
+      DB_SECRET_ID: pwm/db/trading
+      EXCHANGE_URL: http://exchange-sim:8080
+      EXCHANGE_HTTP_TIMEOUT_MS: ${EXCHANGE_HTTP_TIMEOUT_MS:-5000}
+      NOTES_BUCKET: ${NOTES_BUCKET:-pwm-notes}
+    # R4: réplicas do mesmo consumidor dividem a fila. Para o F8:
+    # docker compose up -d --scale trading=3
+    deploy:
+      replicas: 2
+    healthcheck:
+      <<: *go-healthcheck
+      test: ["CMD", "/app/trading", "healthcheck"]
+
+  notification:
+    <<: *go-service
+    build:
+      context: .
+      dockerfile: services/notification/Dockerfile
+    environment:
+      <<: [*go-env, *aws-env, *messaging-env]
+      DB_SECRET_ID: pwm/db/notification
+    healthcheck:
+      <<: *go-healthcheck
+      test: ["CMD", "/app/notification", "healthcheck"]
+
+  exchange-sim:
+    <<: *go-service
+    build:
+      context: .
+      dockerfile: services/exchange-sim/Dockerfile
+    # R5: a dependência instável. Latência e taxa de falha vêm do ambiente.
+    environment:
+      <<: *go-env
+      EXCHANGE_LATENCY_MS: ${EXCHANGE_LATENCY_MS:-200}
+      EXCHANGE_LATENCY_JITTER_MS: ${EXCHANGE_LATENCY_JITTER_MS:-100}
+      EXCHANGE_FAILURE_RATE: ${EXCHANGE_FAILURE_RATE:-0.1}
+      # Os preços seguem as cotações reais: BTC e ETH em reais na Binance e o
+      # dólar comercial na AwesomeAPI (APIs públicas, sem chave; o pedido não
+      # leva dado nenhum do usuário). Sem internet, a corretora segue com o
+      # último preço real, ou com o simulado. "simulated" desliga a busca: é o
+      # que os cenários de falha usam, para o resultado não depender do mercado.
+      EXCHANGE_PRICE_FEED: ${EXCHANGE_PRICE_FEED:-live}
+      BINANCE_URL: ${BINANCE_URL:-https://api.binance.com}
+      FX_URL: ${FX_URL:-https://economia.awesomeapi.com.br}
+      EXCHANGE_FEED_SECONDS: ${EXCHANGE_FEED_SECONDS:-5}
+      FX_FEED_SECONDS: ${FX_FEED_SECONDS:-30}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    depends_on: {}
+    healthcheck:
+      <<: *go-healthcheck
+      test: ["CMD", "/app/exchange-sim", "healthcheck"]
+
+  analytics:
+    build:
+      context: .
+      dockerfile: services/analytics/Dockerfile
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 256m
+    environment:
+      <<: [*aws-env, *messaging-env]
+      DB_SECRET_ID: pwm/db/analytics
+      # Fuso em que um instante vira data, no histórico diário do patrimônio.
+      REPORT_TIMEZONE: ${REPORT_TIMEZONE:-America/Sao_Paulo}
+    depends_on: *after-infra
+    healthcheck:
+      test: ["CMD", "python", "-m", "analytics.healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  # ---------- Observabilidade ----------
+
+  # O Jaeger (ADR-016 e ADR-038): os traces de uma ordem atravessando todos os
+  # serviços. Só sobe com o perfil, e os serviços só mandam spans se souberem
+  # para onde:
+  #   OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 docker compose --profile tracing up -d
+  # (é o que scripts/tracing.sh faz). A tela fica em http://127.0.0.1:16686.
+  jaeger:
+    profiles: [tracing]
+    image: jaegertracing/jaeger:2.23.0
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 256m
+    command: ["--config", "/etc/jaeger/config.yaml"]
+    volumes:
+      - ./infra/jaeger/config.yaml:/etc/jaeger/config.yaml:ro
+    ports:
+      - "127.0.0.1:${JAEGER_PORT:-16686}:16686"
+
+  # ---------- Ferramenta ----------
+
+  # O servidor MCP do Claude (ADR-031). Não é um serviço que fica no ar: o
+  # Claude Desktop ou o Claude Code o iniciam quando precisam, e ele fala pela
+  # entrada e saída padrão, sem porta nenhuma:
+  #   docker compose --profile mcp run --rm -T mcp
+  # É só mais um cliente da API do Core, como o navegador.
+  mcp:
+    profiles: [mcp]
+    build:
+      context: .
+      dockerfile: services/assistant/Dockerfile
+      target: mcp
+    logging: *logging
+    mem_limit: 64m
+    stdin_open: true
+    environment:
+      <<: *go-env
+      CORE_URL: http://core:8080
+
+  # O chat do painel com o Claude (ADR-032). Cada mensagem roda o Claude Code
+  # aqui dentro, com a assinatura da pessoa (o token do claude setup-token,
+  # guardado no Secrets Manager), e o processo termina ao fim da mensagem.
+  # Parado, é só o serviço em Go; o limite maior é para o Claude Code, que
+  # roda em Node durante uma mensagem. Sem porta publicada: o painel chega
+  # pelo Core.
+  assistant:
+    <<: *go-service
+    build:
+      context: .
+      dockerfile: services/assistant/Dockerfile
+      target: assistant
+    mem_limit: 768m
+    environment:
+      <<: [*go-env, *aws-env]
+      CORE_URL: http://core:8080
+      CLAUDE_SECRET_ID: pwm/claude
+      DATA_DIR: /data
+      CLAUDE_TIMEOUT_SECONDS: ${CLAUDE_TIMEOUT_SECONDS:-240}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    volumes:
+      - assistant-data:/data
+    healthcheck:
+      <<: *go-healthcheck
+      test: ["CMD", "/app/assistant", "healthcheck"]
+
+volumes:
+  assistant-data:
+  ministack-state:
+  ministack-s3:
+  pgdata:
+  nats-data:
+  infra-state:

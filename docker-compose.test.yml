@@ -1,0 +1,16 @@
+# Só para os testes de integração: publica Postgres, NATS e MiniStack em
+# 127.0.0.1, para os testes rodarem na máquina.
+# Usado por scripts/test-integration.sh. O compose normal não publica essas portas.
+
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${PWM_TEST_PG_PORT:-15432}:5432"
+
+  nats:
+    ports:
+      - "127.0.0.1:${PWM_TEST_NATS_PORT:-14222}:4222"
+
+  ministack:
+    ports:
+      - "127.0.0.1:${PWM_TEST_AWS_PORT:-14566}:4566"
