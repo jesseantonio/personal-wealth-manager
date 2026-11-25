@@ -1,0 +1,21 @@
+[project]
+name = "analytics"
+version = "0.1.0"
+description = "Modelo de leitura (CQRS): patrimônio, carteira e gastos por categoria."
+requires-python = ">=3.14"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+# Os testes de integração precisam da infraestrutura: scripts/test-integration.sh python.
+addopts = "-m 'not integration'"
+markers = ["integration: precisa do Postgres e do NATS do compose"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+# Código gerado por scripts/gen-contracts.sh.
+extend-exclude = ["analytics/contracts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
